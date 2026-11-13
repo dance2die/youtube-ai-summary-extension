@@ -1,0 +1,42 @@
+{
+  "name": "youtube-ai-extension",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Context-aware YouTube AI Direct Answers, Why-Watch Spoilers, and Summaries in DevTools Console via Text.js, Desert Ant, and open-jev",
+  "scripts": {
+    "dev": "wxt",
+    "dev:edge": "wxt -b edge",
+    "build": "wxt build",
+    "build:edge": "wxt build -b edge",
+    "zip": "wxt zip",
+    "zip:edge": "wxt zip -b edge",
+    "postinstall": "wxt prepare",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@desert-ant-labs/align": "latest",
+    "@desert-ant-labs/gist": "latest",
+    "@desert-ant-labs/voz": "latest",
+    "@huggingface/transformers": "latest",
+    "@litertjs/core": "latest",
+    "@textjs/core": "latest",
+    "@textjs/react": "latest",
+    "onnxruntime-web": "latest",
+    "open-jev": "latest",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "latest",
+    "@types/bun": "latest",
+    "@types/chrome": "latest",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@wxt-dev/module-react": "latest",
+    "happy-dom": "latest",
+    "typescript": "^5.7.0",
+    "wxt": "latest"
+  }
+}

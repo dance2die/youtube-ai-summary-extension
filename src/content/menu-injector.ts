@@ -1,0 +1,137 @@
+import { classifyVideo } from "../shared/classifier";
+import type { VideoMetadata } from "../shared/types";
+
+const INJECTED_ITEM_ID = "yt-ai-insight-menu-item";
+
+/**
+ * Finds the list container inside either classic ytd-menu-popup-renderer
+ * or newer yt-sheet-view-model / yt-list-view-model popups.
+ */
+function findMenuListContainer(popup: Element): Element | null {
+  return (
+    popup.querySelector("tp-yt-paper-listbox#items") ||
+    popup.querySelector("tp-yt-paper-listbox") ||
+    popup.querySelector("yt-list-view-model") ||
+    popup.querySelector('[role="menu"]') ||
+    popup.querySelector('[role="listbox"]') ||
+    (popup.matches("ytd-menu-popup-renderer") ? popup : null)
+  );
+}
+
+/**
+ * Injects our dynamic AI menu item into YouTube's native 3-dot (⋮) popup menu (REQ-1.5).
+ */
+export function injectIntoYouTubePopupMenu(
+  popup: Element,
+  metadata: VideoMetadata,
+  onSelect: (video: VideoMetadata) => void,
+): boolean {
+  const listbox = findMenuListContainer(popup);
+  if (!listbox) return false;
+
+  const { menuLabel } = classifyVideo(metadata.title, metadata.isShorts);
+
+  // Avoid duplicate injection if already present for the same label
+  const existing = listbox.querySelector(`#${INJECTED_ITEM_ID}`);
+  if (existing) {
+    if (existing.getAttribute("data-video-id") === metadata.videoId) {
+      return true;
+    }
+    existing.remove();
+  }
+
+  const isModernList = listbox.tagName.toLowerCase() === "yt-list-view-model";
+  const item = document.createElement(isModernList ? "yt-list-item-view-model" : "tp-yt-paper-item");
+  item.id = INJECTED_ITEM_ID;
+  item.setAttribute("data-video-id", metadata.videoId);
+  item.setAttribute("role", "menuitem");
+  item.setAttribute("tabindex", "0");
+  item.style.cssText =
+    "display:flex;align-items:center;gap:12px;padding:0 16px;min-height:36px;cursor:pointer;font-family:Roboto,Arial,sans-serif;font-size:14px;font-weight:500;color:#A8C7FA;";
+
+  const icon = document.createElement("span");
+  icon.textContent = "✦";
+  icon.style.cssText = "font-size:16px;line-height:1;color:#A8C7FA;";
+
+  const label = document.createElement("span");
+  label.textContent = menuLabel;
+
+  item.appendChild(icon);
+  item.appendChild(label);
+
+  item.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const dropdown = popup.closest("tp-yt-iron-dropdown") as HTMLElement | null;
+    if (dropdown) {
+      dropdown.style.display = "none";
+      dropdown.removeAttribute("opened");
+    }
+
+    onSelect(metadata);
+  });
+
+  listbox.appendChild(item);
+  return true;
+}
+
+function injectIntoAllVisibleMenus(
+  metadata: VideoMetadata,
+  onSelect: (video: VideoMetadata) => void,
+): void {
+  const candidates = document.querySelectorAll(
+    "tp-yt-iron-dropdown:not([aria-hidden='true']) ytd-menu-popup-renderer, tp-yt-iron-dropdown:not([aria-hidden='true']) yt-sheet-view-model, ytd-menu-popup-renderer",
+  );
+
+  for (const popup of Array.from(candidates)) {
+    const dropdown = popup.closest("tp-yt-iron-dropdown") as HTMLElement | null;
+    if (dropdown && dropdown.style.display === "none") continue;
+    injectIntoYouTubePopupMenu(popup, metadata, onSelect);
+  }
+}
+
+/**
+ * Observes both 3-dot button clicks and DOM mutations so the AI item is
+ * reliably injected regardless of YouTube's async menu rendering timing.
+ */
+export function observeYouTubeThreeDotMenu(
+  getActiveVideo: () => VideoMetadata | null,
+  onSelect: (video: VideoMetadata) => void,
+): MutationObserver {
+  // 1. Trigger injection shortly after any 3-dot (⋮) button click
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!(e.target instanceof Element)) return;
+      const isMenuBtn = e.target.closest(
+        'ytd-menu-renderer button, button[aria-label*="Action menu" i], button[aria-label*="More actions" i], button[aria-label*="작업 메뉴" i]',
+      );
+      if (!isMenuBtn) return;
+
+      for (const delay of [30, 100, 250]) {
+        setTimeout(() => {
+          const activeVideo = getActiveVideo();
+          if (activeVideo) injectIntoAllVisibleMenus(activeVideo, onSelect);
+        }, delay);
+      }
+    },
+    true,
+  );
+
+  // 2. Also watch DOM mutations on dropdowns & menu listboxes
+  const observer = new MutationObserver(() => {
+    const activeVideo = getActiveVideo();
+    if (!activeVideo) return;
+    injectIntoAllVisibleMenus(activeVideo, onSelect);
+  });
+
+  observer.observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["opened", "style", "aria-hidden"],
+  });
+
+  return observer;
+}
