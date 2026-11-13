@@ -10,6 +10,8 @@ import {
   setCachedVideoTarget,
   triggerAddToQueueOnCard,
 } from "../src/content/youtube-dom";
+import { fetchYouTubeCaptions } from "../src/offscreen/caption-fetcher";
+import { detectOutputLang } from "../src/shared/classifier";
 import type { AnalysisResult, ExtensionMessage, VideoMetadata } from "../src/shared/types";
 
 let latestResult: AnalysisResult | null = null;
@@ -43,12 +45,16 @@ function updateActiveCardFromTarget(target: EventTarget | null, immediate = fals
   }
 }
 
-function triggerAnalysis(video: VideoMetadata): void {
+async function triggerAnalysis(video: VideoMetadata): Promise<void> {
   console.info(`%c✦ Analyzing: ${video.title}...`, "color:#A8C7FA;font-weight:bold;");
+  const lang = detectOutputLang(video.title);
+  const prefetchedSegments = (await fetchYouTubeCaptions(video.videoId, lang)) ?? undefined;
+
   chrome.runtime
     .sendMessage({
       type: "ANALYZE_VIDEO",
       video,
+      prefetchedSegments,
     } satisfies ExtensionMessage)
     .catch((err) => console.error("[YT-AI] Failed to send analysis request:", err));
 }
@@ -125,9 +131,11 @@ export default defineContentScript({
       void handleConsoleAction(event.data.action, event.data.index);
     });
 
-    // 4. Receive analysis results from Background / Offscreen pipeline
+    // 4. Receive analysis results or context-menu triggers from Background
     chrome.runtime.onMessage.addListener((message: ExtensionMessage) => {
-      if (message.type === "ANALYSIS_RESULT") {
+      if (message.type === "ANALYZE_VIDEO") {
+        void triggerAnalysis(message.video);
+      } else if (message.type === "ANALYSIS_RESULT") {
         latestResult = message.result;
         void renderAnalysisToConsole(message.result, handleConsoleAction);
       } else if (message.type === "ANALYSIS_ERROR") {

@@ -5,7 +5,7 @@ chrome.runtime.onMessage.addListener(
   (message: ExtensionMessage, _sender, sendResponse) => {
     if (message.type !== "RUN_OFFSCREEN_ANALYSIS") return false;
 
-    analyzeVideoPipeline(message.video, message.settings)
+    analyzeVideoPipeline(message.video, message.settings, message.prefetchedSegments)
       .then((result) => {
         sendResponse({ type: "ANALYSIS_RESULT", result } satisfies ExtensionMessage);
       })

@@ -49,8 +49,13 @@ export interface ExtensionSettings {
 
 export type ExtensionMessage =
   | { type: "UPDATE_CONTEXT_MENU"; video: VideoMetadata }
-  | { type: "ANALYZE_VIDEO"; video: VideoMetadata }
-  | { type: "RUN_OFFSCREEN_ANALYSIS"; video: VideoMetadata; settings: ExtensionSettings }
+  | { type: "ANALYZE_VIDEO"; video: VideoMetadata; prefetchedSegments?: TranscriptSegment[] }
+  | {
+      type: "RUN_OFFSCREEN_ANALYSIS";
+      video: VideoMetadata;
+      settings: ExtensionSettings;
+      prefetchedSegments?: TranscriptSegment[];
+    }
   | { type: "ANALYSIS_RESULT"; result: AnalysisResult }
   | { type: "ANALYSIS_ERROR"; video: VideoMetadata; error: string }
   | { type: "ANALYSIS_PROGRESS"; videoId: string; stage: string };

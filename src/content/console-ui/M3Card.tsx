@@ -15,7 +15,7 @@ export interface M3CardProps {
 function renderBaitMeter(score: number): string {
   const filled = Math.max(0, Math.min(5, Math.round(score)));
   const empty = 5 - filled;
-  return `${"█".repeat(filled)}${"░".repeat(empty)} ${score.toFixed(1)}/5`;
+  return `${"#".repeat(filled)}${"-".repeat(empty)} ${score.toFixed(1)}/5`;
 }
 
 export function M3Card({ data, onAction }: M3CardProps) {
@@ -48,21 +48,20 @@ export function M3Card({ data, onAction }: M3CardProps) {
       width={76}
       flexDirection="column"
       borderStyle="rounded"
+      borderRight={false}
       borderColor={M3_COLORS.primary}
       backgroundColor={M3_COLORS.surfaceContainer}
       paddingX={1}
-      paddingY={1}
-      gap={1}
     >
       {/* Header Row with M3 Tonal Chips */}
-      <Box flexDirection="row" justifyContent="space-between">
+      <Box flexDirection="row" justifyContent="space-between" height={1} flexShrink={0}>
         <Text bold color={M3_COLORS.primary}>
-          ✦ {labels.headerTitle}
+          * {labels.headerTitle}
         </Text>
         <Box flexDirection="row" gap={1}>
           <Box backgroundColor={M3_COLORS.primaryContainer}>
             <Text color={M3_COLORS.onPrimaryContainer}>
-              {` [${data.topicTag}] `}
+              {`[${data.topicTag}]`}
             </Text>
           </Box>
           <Text bold color={M3_COLORS.primary}>
@@ -75,7 +74,7 @@ export function M3Card({ data, onAction }: M3CardProps) {
       </Box>
 
       {/* Video Headline + Clickable URL */}
-      <Box flexDirection="column">
+      <Box flexDirection="column" marginTop={1} flexShrink={0}>
         <Text bold color={M3_COLORS.onSurface}>
           {data.video.title}
         </Text>
@@ -86,31 +85,36 @@ export function M3Card({ data, onAction }: M3CardProps) {
       <Box
         flexDirection="column"
         borderStyle="rounded"
+        borderRight={false}
         borderColor={verdictColor}
         backgroundColor={M3_COLORS.surfaceContainerHigh}
         paddingX={1}
+        marginTop={1}
+        flexShrink={0}
       >
-        <Box flexDirection="row" justifyContent="space-between">
+        <Box flexDirection="row" justifyContent="space-between" height={1} flexShrink={0}>
           <Text bold color={M3_COLORS.primary}>
-            {labels.directAnswer}
+            {`> ${labels.directAnswer}`}
           </Text>
           <Text bold color={verdictColor}>
             {`[${data.verdict}]`}
           </Text>
         </Box>
-        <Text color={M3_COLORS.onSurface}>{data.directAnswer}</Text>
+        <Box marginTop={1} flexShrink={0}>
+          <Text color={M3_COLORS.onSurface}>{data.directAnswer}</Text>
+        </Box>
       </Box>
 
       {/* Aligned Key Moments */}
       {data.keyMoments.length > 0 && (
-        <Box flexDirection="column">
+        <Box flexDirection="column" marginTop={1} flexShrink={0}>
           <Text bold color={M3_COLORS.onSurfaceVariant}>
             {labels.keyMoments}
           </Text>
           {data.keyMoments.map((m, idx) => (
-            <Box key={`${m.seconds}-${idx}`} flexDirection="row" gap={1}>
+            <Box key={`${m.seconds}-${idx}`} flexDirection="row" flexShrink={0}>
               <Text bold color={M3_COLORS.primary}>
-                {`• [${m.timeLabel}]`}
+                {`• [${m.timeLabel}] `}
               </Text>
               <Text color={M3_COLORS.onSurface}>{m.text}</Text>
             </Box>
@@ -118,24 +122,27 @@ export function M3Card({ data, onAction }: M3CardProps) {
         </Box>
       )}
 
-      {/* JEV & Gist Telemetry Container */}
+      {/* Clickbait Check & Time Saved */}
       <Box
         flexDirection="column"
         borderStyle="single"
+        borderRight={false}
         borderColor={M3_COLORS.outlineVariant}
         backgroundColor={M3_COLORS.surfaceContainerHigh}
         paddingX={1}
+        marginTop={1}
+        flexShrink={0}
       >
         <Text bold color={M3_COLORS.onSurfaceVariant}>
           {labels.telemetry}
         </Text>
         <Text color={M3_COLORS.onSurface}>
-          {`${labels.baitScore}: ${renderBaitMeter(data.baitScore)}  •  ${labels.timeSaved}: ${data.video.durationText || "Shorts"}`}
+          {`${labels.baitScore}: ${renderBaitMeter(data.baitScore)}  •  ${labels.timeSaved}: ${data.video.durationText || "N/A"}`}
         </Text>
       </Box>
 
       {/* Interactive Action Bar */}
-      <Box flexDirection="column">
+      <Box flexDirection="column" marginTop={1} flexShrink={0}>
         <Text bold color={M3_COLORS.primary}>
           {labels.actions}
         </Text>

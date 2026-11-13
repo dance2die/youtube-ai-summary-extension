@@ -14,29 +14,78 @@ interface Json3Event {
 
 /**
  * Fetches YouTube's built-in timedtext captions (json3) without navigating the active tab (REQ-3.1).
+ * Tries watch-page HTML extraction first, then falls back to Innertube /youtubei/v1/player.
  */
 export async function fetchYouTubeCaptions(
   videoId: string,
   preferredLang: OutputLang,
 ): Promise<TranscriptSegment[] | null> {
+  // Strategy 1: Watch page HTML (works reliably when called from youtube.com content script)
   try {
     const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
     const html = await fetch(watchUrl, { credentials: "include" }).then((r) => r.text());
+    const tracks = extractCaptionTracksFromText(html);
+    if (tracks && tracks.length > 0) {
+      const segments = await downloadAndParseTrack(tracks, preferredLang);
+      if (segments && segments.length > 0) return segments;
+    }
+  } catch (err) {
+    console.warn("[YT-AI] Watch HTML caption fetch failed:", err);
+  }
 
-    const tracks = extractCaptionTracksFromHtml(html);
-    if (!tracks || tracks.length === 0) return null;
+  // Strategy 2: Innertube Android client /youtubei/v1/player (returns unencrypted captionTracks)
+  try {
+    const res = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: "ANDROID",
+            clientVersion: "20.10.38",
+            hl: preferredLang === "ko" ? "ko" : "en",
+          },
+        },
+        videoId,
+      }),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        captions?: { playerCaptionsTracklistRenderer?: { captionTracks?: CaptionTrack[] } };
+      };
+      const tracks = json.captions?.playerCaptionsTracklistRenderer?.captionTracks;
+      if (tracks && tracks.length > 0) {
+        const segments = await downloadAndParseTrack(tracks, preferredLang);
+        if (segments && segments.length > 0) return segments;
+      }
+    }
+  } catch (err) {
+    console.warn("[YT-AI] Innertube caption fetch failed:", err);
+  }
 
-    const chosen = selectBestCaptionTrack(tracks, preferredLang);
-    if (!chosen) return null;
+  return null;
+}
 
-    const json3Url = chosen.baseUrl.includes("fmt=")
-      ? chosen.baseUrl
-      : `${chosen.baseUrl}&fmt=json3`;
+async function downloadAndParseTrack(
+  tracks: CaptionTrack[],
+  preferredLang: OutputLang,
+): Promise<TranscriptSegment[] | null> {
+  const chosen = selectBestCaptionTrack(tracks, preferredLang);
+  if (!chosen) return null;
 
-    const data = (await fetch(json3Url).then((r) => r.json())) as {
-      events?: Json3Event[];
-    };
+  const u = new URL(chosen.baseUrl);
+  u.searchParams.set("fmt", "json3");
+  const json3Url = u.toString();
 
+  const res = await fetch(json3Url);
+  if (!res.ok) return null;
+
+  const textBody = await res.text();
+  if (!textBody) return null;
+
+  // Handle JSON3 format
+  if (textBody.trimStart().startsWith("{")) {
+    const data = JSON.parse(textBody) as { events?: Json3Event[] };
     if (!data.events || data.events.length === 0) return null;
 
     const segments: TranscriptSegment[] = [];
@@ -58,15 +107,29 @@ export async function fetchYouTubeCaptions(
 
       segments.push({ startSeconds, endSeconds, text });
     }
-
     return mergeShortSegments(segments);
-  } catch (err) {
-    console.warn("[YT-AI] Tier 1 caption fetch failed:", err);
-    return null;
   }
+
+  // Fallback XML parser (<p t="ms" d="ms">...</p>)
+  if (textBody.includes("<p ")) {
+    const segments: TranscriptSegment[] = [];
+    const pRegex = /<p\s+[^>]*t="(\d+)"[^>]*>([\s\S]*?)<\/p>/g;
+    let match: RegExpExecArray | null;
+    while ((match = pRegex.exec(textBody)) !== null) {
+      const startMs = Number(match[1]);
+      const rawText = (match[2] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (rawText) {
+        const startSeconds = Math.floor(startMs / 1000);
+        segments.push({ startSeconds, endSeconds: startSeconds + 4, text: rawText });
+      }
+    }
+    if (segments.length > 0) return mergeShortSegments(segments);
+  }
+
+  return null;
 }
 
-function extractCaptionTracksFromHtml(html: string): CaptionTrack[] | null {
+function extractCaptionTracksFromText(html: string): CaptionTrack[] | null {
   const marker = '"captionTracks":';
   const idx = html.indexOf(marker);
   if (idx === -1) return null;
@@ -89,8 +152,7 @@ function extractCaptionTracksFromHtml(html: string): CaptionTrack[] | null {
   if (end === -1) return null;
 
   try {
-    const raw = html.slice(start, end);
-    return JSON.parse(raw) as CaptionTrack[];
+    return JSON.parse(html.slice(start, end)) as CaptionTrack[];
   } catch {
     return null;
   }
@@ -113,9 +175,6 @@ function selectBestCaptionTrack(
   return enFallback || tracks[0] || null;
 }
 
-/**
- * Merges tiny 1-2 word caption events into readable sentence-sized chunks (~6-10s).
- */
 function mergeShortSegments(raw: TranscriptSegment[]): TranscriptSegment[] {
   const merged: TranscriptSegment[] = [];
   let current: TranscriptSegment | null = null;

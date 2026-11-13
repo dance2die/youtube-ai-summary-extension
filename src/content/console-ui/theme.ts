@@ -43,24 +43,24 @@ export function getLocalizedLabels(lang: OutputLang) {
   if (lang === "ko") {
     return {
       headerTitle: "YouTube AI Insight",
-      directAnswer: "🎯 한줄 결론 (Direct Answer)",
+      directAnswer: "한줄 결론 (Direct Answer)",
       keyMoments: "핵심 구간 (Aligned Timestamps)",
-      telemetry: "📊 JEV & Gist 분석",
-      baitScore: "낚시성 지수",
+      telemetry: "클릭베이트 & 절약 시간",
+      baitScore: "낚시성 지수 (0=정확, 5=어그로)",
       timeSaved: "절약 시간",
-      actions: "[O] 영상 열기   [Q] + 대기열 추가   [1-3] 구간 이동   [C] 복사",
-      consoleTip: "💡 DevTools Console에서 `ytai.queue()` 또는 `ytai.open()`을 입력할 수 있습니다.",
+      actions: "[O] 영상 열기  [Q] +대기열  [1-3] 구간 이동  [C] 복사",
+      consoleTip: "Tip: DevTools Console에서 `ytai.queue()` / `ytai.open()` 실행 가능",
     };
   }
 
   return {
     headerTitle: "YouTube AI Insight",
-    directAnswer: "🎯 Direct Answer",
+    directAnswer: "Direct Answer",
     keyMoments: "Key Moments (Aligned Timestamps)",
-    telemetry: "📊 JEV & Gist Telemetry",
-    baitScore: "Bait Score",
+    telemetry: "Clickbait Check & Time Saved",
+    baitScore: "Bait Level (0=Accurate, 5=Clickbait)",
     timeSaved: "Time Saved",
-    actions: "[O] Open Video   [Q] + Add to Queue   [1-3] Jump to Time   [C] Copy",
-    consoleTip: "💡 Tip: Type `ytai.queue()` or `ytai.open()` directly in DevTools Console.",
+    actions: "[O] Open Video  [Q] +Add to Queue  [1-3] Jump  [C] Copy",
+    consoleTip: "Tip: Type `ytai.queue()` or `ytai.open()` in DevTools Console.",
   };
 }

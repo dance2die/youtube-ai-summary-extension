@@ -80,8 +80,11 @@ export function extractVideoMetadataFromElement(
   if (!card) return null;
 
   const anchor =
+    (card.querySelector("a.yt-lockup-metadata-view-model__title") as HTMLAnchorElement | null) ||
     (card.querySelector("a#video-title-link") as HTMLAnchorElement | null) ||
     (card.querySelector("a#video-title") as HTMLAnchorElement | null) ||
+    (card.querySelector("h3 a[href*='/watch?v=']") as HTMLAnchorElement | null) ||
+    (card.querySelector("a[href*='/watch?v=']:not([aria-hidden='true'])") as HTMLAnchorElement | null) ||
     (card.querySelector("a[href*='/watch?v='], a[href*='/shorts/']") as HTMLAnchorElement | null);
 
   const href = anchor?.getAttribute("href") || anchor?.href;
@@ -91,6 +94,7 @@ export function extractVideoMetadataFromElement(
   if (!parsed) return null;
 
   const titleEl =
+    card.querySelector("a.yt-lockup-metadata-view-model__title") ||
     card.querySelector("#video-title") ||
     card.querySelector(".shortsLockupViewModelHostMetadataTitle span") ||
     card.querySelector("h3 a") ||
@@ -107,16 +111,21 @@ export function extractVideoMetadataFromElement(
   const channelEl =
     card.querySelector("ytd-channel-name a") ||
     card.querySelector("#channel-name a") ||
-    card.querySelector("#channel-name #text");
+    card.querySelector("#channel-name #text") ||
+    card.querySelector(".yt-content-metadata-view-model__metadata-text");
   const channelName = channelEl?.textContent?.trim() || "YouTube";
 
   const durationEl =
     card.querySelector("ytd-thumbnail-overlay-time-status-renderer #text") ||
+    card.querySelector("yt-thumbnail-badge-view-model .yt-badge-shape__text") ||
+    card.querySelector(".yt-badge-shape__text") ||
     card.querySelector(".badge-shape-wiz__text");
   const durationText = durationEl?.textContent?.trim() || (parsed.isShorts ? "Shorts" : "");
 
   const metaSpans = Array.from(
-    card.querySelectorAll("#metadata-line span, .shortsLockupViewModelHostMetadataSubhead span"),
+    card.querySelectorAll(
+      "#metadata-line span, .shortsLockupViewModelHostMetadataSubhead span, .yt-content-metadata-view-model__metadata-text",
+    ),
   );
   const viewCountText =
     metaSpans.find((s) => /view|조회수/i.test(s.textContent || ""))?.textContent?.trim() || "";

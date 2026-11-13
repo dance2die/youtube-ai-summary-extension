@@ -63,11 +63,31 @@ export function injectIntoYouTubePopupMenu(
     e.preventDefault();
     e.stopPropagation();
 
-    const dropdown = popup.closest("tp-yt-iron-dropdown") as HTMLElement | null;
+    // Properly close YouTube's iron-dropdown so Polymer releases its scroll-lock
+    const dropdown = popup.closest("tp-yt-iron-dropdown") as
+      | (HTMLElement & { close?: () => void })
+      | null;
     if (dropdown) {
-      dropdown.style.display = "none";
-      dropdown.removeAttribute("opened");
+      if (typeof dropdown.close === "function") {
+        dropdown.close();
+      } else {
+        dropdown.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            code: "Escape",
+            keyCode: 27,
+            bubbles: true,
+            composed: true,
+          }),
+        );
+        dropdown.style.display = "none";
+        dropdown.removeAttribute("opened");
+      }
     }
+
+    // Ensure YouTube's overlay scroll-lock is cleared
+    document.documentElement.style.removeProperty("overflow");
+    document.body.style.removeProperty("overflow");
 
     onSelect(metadata);
   });

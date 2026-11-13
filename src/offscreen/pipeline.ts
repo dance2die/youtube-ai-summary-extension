@@ -1,5 +1,10 @@
 import { classifyVideo } from "../shared/classifier";
-import type { AnalysisResult, ExtensionSettings, VideoMetadata } from "../shared/types";
+import type {
+  AnalysisResult,
+  ExtensionSettings,
+  TranscriptSegment,
+  VideoMetadata,
+} from "../shared/types";
 import { synthesizeWithBuiltInAI } from "./builtin-ai";
 import { fetchYouTubeCaptions } from "./caption-fetcher";
 import {
@@ -15,11 +20,15 @@ import { scoreWithJev } from "./jev-scorer";
 export async function analyzeVideoPipeline(
   video: VideoMetadata,
   settings: ExtensionSettings,
+  prefetchedSegments?: TranscriptSegment[],
 ): Promise<AnalysisResult> {
   const { intent, outputLang } = classifyVideo(video.title, video.isShorts);
 
-  // 1. Tier 1: Fetch YouTube timedtext captions
-  const segments = await fetchYouTubeCaptions(video.videoId, outputLang);
+  // 1. Tier 1: Use same-origin prefetched captions if available, else fetch in offscreen
+  const segments =
+    prefetchedSegments && prefetchedSegments.length > 0
+      ? prefetchedSegments
+      : await fetchYouTubeCaptions(video.videoId, outputLang);
   const transcriptSource =
     segments && segments.length > 0 ? "youtube-captions" : "metadata-fallback";
 
