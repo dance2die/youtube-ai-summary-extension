@@ -2,6 +2,7 @@ import { classifyVideo } from "../src/shared/classifier";
 import { getSettings } from "../src/shared/storage";
 import type {
   ExtensionMessage,
+  TimestampBullet,
   TranscriptSegment,
   VideoMetadata,
 } from "../src/shared/types";
@@ -31,6 +32,7 @@ async function runAnalysisForTab(
   tabId: number,
   video: VideoMetadata,
   prefetchedSegments?: TranscriptSegment[],
+  prefetchedChapters?: TimestampBullet[],
 ): Promise<void> {
   try {
     await ensureOffscreenDocument();
@@ -41,6 +43,7 @@ async function runAnalysisForTab(
       video,
       settings,
       prefetchedSegments,
+      prefetchedChapters,
     } satisfies ExtensionMessage)) as ExtensionMessage | undefined;
 
     if (response?.type === "ANALYSIS_RESULT") {
@@ -76,7 +79,12 @@ export default defineBackground(() => {
     }
 
     if (message.type === "ANALYZE_VIDEO" && sender.tab?.id !== undefined) {
-      void runAnalysisForTab(sender.tab.id, message.video, message.prefetchedSegments);
+      void runAnalysisForTab(
+        sender.tab.id,
+        message.video,
+        message.prefetchedSegments,
+        message.prefetchedChapters,
+      );
     }
   });
 

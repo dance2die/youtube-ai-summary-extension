@@ -116,7 +116,23 @@ export function extractAnswerAndKeyMoments(
   segments: TranscriptSegment[],
   intent: IntentType,
   lang: OutputLang,
+  chapters: TimestampBullet[] = [],
 ): { directAnswer: string; keyMoments: TimestampBullet[] } {
+  // 1. If the video has explicit YouTube chapters (e.g., 6 recommended fragrances), surface them!
+  if (chapters.length >= 2) {
+    const chapterMoments = chapters.slice(0, 10);
+    const listSummary = chapterMoments
+      .filter((c) => c.seconds > 0 || chapterMoments.length <= 6)
+      .slice(0, 8)
+      .map((c) => `[${c.timeLabel}] ${truncateSentence(c.text, 48)}`)
+      .join(" | ");
+
+    return {
+      directAnswer: listSummary,
+      keyMoments: chapterMoments,
+    };
+  }
+
   if (segments.length === 0) {
     return {
       directAnswer:
@@ -128,44 +144,61 @@ export function extractAnswerAndKeyMoments(
   }
 
   const titleTokens = tokenize(title);
+  const isHowTo = /방법|가이드|직구|하는\s*법|how\s+to|guide|tutorial|step|tips/i.test(title);
+  const listCountMatch = title.match(/(\d+)\s*(?:가지|개|best|top|ways|tips|things|reasons|fragrances|games)/i) ||
+    title.match(/\btop\s+(\d+)\b/i);
+  const targetMoments = listCountMatch
+    ? Math.max(3, Math.min(10, Number(listCountMatch[1])))
+    : 3;
 
-  // Score each segment by keyword overlap + conclusion/reveal cues + position weight
+  // Score each segment by keyword overlap, actionable/conclusion cues, and intro/outro penalty
   const scored = segments.map((seg, idx) => {
-    const segTokens = tokenize(seg.text);
+    const cleanText = cleanFragment(seg.text);
+    const segTokens = tokenize(cleanText);
     const overlap = Array.from(segTokens).filter((t) => titleTokens.has(t)).length;
     const positionRatio = idx / Math.max(1, segments.length - 1);
 
     let cueBoost = 0;
-    if (/결론|반전|핵심|원인|때문에|아니라|실제로|reveal|because|actually|reason|verdict|means/i.test(seg.text)) {
+    if (/결론|반전|핵심|원인|때문에|아니라|실제로|reveal|because|actually|reason|verdict|means/i.test(cleanText)) {
       cueBoost += 3;
     }
-    // Answers and reveals typically appear in the middle-to-end of the video
-    if (intent === "answer" && positionRatio > 0.35) {
-      cueBoost += 1.5;
+    if (isHowTo && /배대지|사서함|관세|통관|결제|사이트|입력|회원가입|배송|주문|할인|first|then|website|step|shipping|order|check/i.test(cleanText)) {
+      cueBoost += 3.5;
     }
-    if (intent === "why" && positionRatio > 0.25 && positionRatio < 0.85) {
+
+    // Penalize generic intro/outro chatter
+    if (/안녕하세요|오늘|구독|좋아요|여기까지|안녕히|welcome|subscribe|hi guys|thanks for watching/i.test(cleanText)) {
+      cueBoost -= 4;
+    }
+    // Penalize very early intro or very late outro when looking for core content
+    if (positionRatio < 0.15 || positionRatio > 0.93) {
+      cueBoost -= 1.5;
+    } else if (intent === "answer" && positionRatio > 0.35) {
+      cueBoost += 1.5;
+    } else if (isHowTo && positionRatio >= 0.2 && positionRatio <= 0.88) {
       cueBoost += 1.5;
     }
 
-    const lengthScore = Math.min(seg.text.length, 140) / 70;
-    const totalScore = overlap * 1.8 + cueBoost + lengthScore;
+    const lengthScore = Math.min(cleanText.length, 160) / 80;
+    const totalScore = overlap * 1.4 + cueBoost + lengthScore;
 
-    return { seg, idx, totalScore };
+    return {
+      seg: { ...seg, text: cleanText },
+      idx,
+      totalScore,
+    };
   });
 
-  // Top decisive segment for Direct Answer
-  const best = [...scored].sort((a, b) => b.totalScore - a.totalScore)[0];
-  const directAnswer = best
-    ? `"${best.seg.text}" [${formatTimestamp(best.seg.startSeconds)}]`
-    : "";
-
-  // Pick up to 3 well-spaced key moments sorted chronologically
+  // Pick up to targetMoments well-spaced key moments (preferring body segments over intro/outro)
   const picks: typeof scored = [];
   const sortedByScore = [...scored].sort((a, b) => b.totalScore - a.totalScore);
+  const minGap = segments.length > 10 ? 25 : 10;
+
   for (const candidate of sortedByScore) {
-    if (picks.length >= 3) break;
+    if (picks.length >= targetMoments) break;
+    if (candidate.seg.text.length < 18) continue;
     const tooClose = picks.some(
-      (p) => Math.abs(p.seg.startSeconds - candidate.seg.startSeconds) < 12,
+      (p) => Math.abs(p.seg.startSeconds - candidate.seg.startSeconds) < minGap,
     );
     if (!tooClose) {
       picks.push(candidate);
@@ -180,7 +213,37 @@ export function extractAnswerAndKeyMoments(
       text: p.seg.text,
     }));
 
+  // For how-to / summary videos, combine the top 2 chronological body takeaways into a cohesive Direct Answer
+  let directAnswer = "";
+  if (intent === "summary" && keyMoments.length >= 2) {
+    directAnswer = keyMoments
+      .slice(0, 2)
+      .map((m) => `[${m.timeLabel}] ${truncateSentence(m.text, 95)}`)
+      .join(" → ");
+  } else {
+    const best = sortedByScore[0];
+    directAnswer = best
+      ? `"${truncateSentence(best.seg.text, 160)}" [${formatTimestamp(best.seg.startSeconds)}]`
+      : "";
+  }
+
   return { directAnswer, keyMoments };
+}
+
+function cleanFragment(text: string): string {
+  // Trim leading orphan fragments like "것입니다. " or "이에요. " when a chunk starts mid-sentence
+  const trimmed = text.replace(/^(?:것입니다|입니다|이에요|해요|하죠|죠)\.\s+/, "").trim();
+  return trimmed || text.trim();
+}
+
+function truncateSentence(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text;
+  const cut = text.slice(0, maxLen);
+  const lastPeriod = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("다. "), cut.lastIndexOf("요. "));
+  if (lastPeriod > maxLen * 0.5) {
+    return cut.slice(0, lastPeriod + 1).trim();
+  }
+  return `${cut.trim()}...`;
 }
 
 function tokenize(text: string): Set<string> {

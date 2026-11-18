@@ -4,20 +4,15 @@ import { M3Card } from "./M3Card";
 
 let activeRoot: ConsoleRoot | null = null;
 
-export type CardActionHandler = (
-  action: "open" | "queue" | "jump" | "copy",
-  index?: number,
-) => void;
-
 function estimateCardHeight(result: AnalysisResult): number {
-  const titleLines = Math.max(1, Math.ceil(result.video.title.length / 68));
-  const answerLines = Math.max(2, Math.ceil(result.directAnswer.length / 66));
+  const titleLines = Math.max(1, Math.ceil(result.video.title.length / 66));
+  const answerLines = Math.max(2, Math.ceil(result.directAnswer.length / 62));
   const momentLines =
     result.keyMoments.length > 0
-      ? 2 + result.keyMoments.reduce((sum, m) => sum + Math.max(1, Math.ceil(m.text.length / 56)), 0)
+      ? 2 + result.keyMoments.reduce((sum, m) => sum + Math.max(1, Math.ceil(m.text.length / 54)), 0)
       : 0;
-  // Generous height so inner bordered boxes & margins never compress or overlap
-  return Math.min(50, 22 + titleLines + answerLines + momentLines);
+  // Generous height so 6-10 chapter bullets & inner bordered boxes never compress
+  return Math.min(70, 24 + titleLines + answerLines + momentLines);
 }
 
 /**
@@ -27,7 +22,6 @@ function estimateCardHeight(result: AnalysisResult): number {
  */
 export async function renderAnalysisToConsole(
   result: AnalysisResult,
-  onAction: CardActionHandler,
 ): Promise<void> {
   if (activeRoot) {
     activeRoot.unmount();
@@ -40,9 +34,10 @@ export async function renderAnalysisToConsole(
     responsive: false,
     transparent: true,
     focusHint: false,
+    input: false,
   });
 
-  activeRoot.render(<M3Card data={result} onAction={onAction} />);
+  activeRoot.render(<M3Card data={result} />);
 }
 
 export function formatPlainTextSummary(result: AnalysisResult): string {

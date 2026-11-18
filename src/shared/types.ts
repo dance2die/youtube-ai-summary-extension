@@ -49,12 +49,18 @@ export interface ExtensionSettings {
 
 export type ExtensionMessage =
   | { type: "UPDATE_CONTEXT_MENU"; video: VideoMetadata }
-  | { type: "ANALYZE_VIDEO"; video: VideoMetadata; prefetchedSegments?: TranscriptSegment[] }
+  | {
+      type: "ANALYZE_VIDEO";
+      video: VideoMetadata;
+      prefetchedSegments?: TranscriptSegment[];
+      prefetchedChapters?: TimestampBullet[];
+    }
   | {
       type: "RUN_OFFSCREEN_ANALYSIS";
       video: VideoMetadata;
       settings: ExtensionSettings;
       prefetchedSegments?: TranscriptSegment[];
+      prefetchedChapters?: TimestampBullet[];
     }
   | { type: "ANALYSIS_RESULT"; result: AnalysisResult }
   | { type: "ANALYSIS_ERROR"; video: VideoMetadata; error: string }

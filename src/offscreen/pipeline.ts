@@ -2,11 +2,12 @@ import { classifyVideo } from "../shared/classifier";
 import type {
   AnalysisResult,
   ExtensionSettings,
+  TimestampBullet,
   TranscriptSegment,
   VideoMetadata,
 } from "../shared/types";
 import { synthesizeWithBuiltInAI } from "./builtin-ai";
-import { fetchYouTubeCaptions } from "./caption-fetcher";
+import { fetchYouTubeVideoData } from "./caption-fetcher";
 import {
   classifyTopicWithGist,
   extractAnswerAndKeyMoments,
@@ -15,30 +16,35 @@ import { scoreWithJev } from "./jev-scorer";
 
 /**
  * Full hybrid analysis pipeline (REQ-3 & REQ-4):
- * Tier 1 Captions -> Desert Ant Gist & Extractive -> Optional Built-in AI -> open-jev Verdict/Bait Score.
+ * Tier 1 Captions & Chapters -> Desert Ant Gist & Extractive -> Optional Built-in AI -> open-jev Verdict/Bait Score.
  */
 export async function analyzeVideoPipeline(
   video: VideoMetadata,
   settings: ExtensionSettings,
   prefetchedSegments?: TranscriptSegment[],
+  prefetchedChapters?: TimestampBullet[],
 ): Promise<AnalysisResult> {
   const { intent, outputLang } = classifyVideo(video.title, video.isShorts);
 
-  // 1. Tier 1: Use same-origin prefetched captions if available, else fetch in offscreen
-  const segments =
-    prefetchedSegments && prefetchedSegments.length > 0
-      ? prefetchedSegments
-      : await fetchYouTubeCaptions(video.videoId, outputLang);
+  // 1. Tier 1: Use same-origin prefetched captions/chapters if available, else fetch in offscreen
+  let segments = prefetchedSegments;
+  let chapters = prefetchedChapters ?? [];
+  if (!segments || segments.length === 0) {
+    const data = await fetchYouTubeVideoData(video.videoId, outputLang);
+    segments = data.segments ?? [];
+    if (chapters.length === 0) chapters = data.chapters;
+  }
+
   const transcriptSource =
     segments && segments.length > 0 ? "youtube-captions" : "metadata-fallback";
 
   const fullText = (segments || []).map((s) => s.text).join(" ");
 
-  // 2. Desert Ant Gist topic tag + Extractive Direct Answer & [MM:SS] Key Moments
+  // 2. Desert Ant Gist topic tag + Extractive Direct Answer & [MM:SS] Key Moments (or Chapters)
   const [topicTag, extracted] = await Promise.all([
     classifyTopicWithGist(video.title, fullText),
     Promise.resolve(
-      extractAnswerAndKeyMoments(video.title, segments || [], intent, outputLang),
+      extractAnswerAndKeyMoments(video.title, segments || [], intent, outputLang, chapters),
     ),
   ]);
 

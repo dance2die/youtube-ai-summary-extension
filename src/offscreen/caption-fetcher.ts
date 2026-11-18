@@ -1,4 +1,4 @@
-import type { OutputLang, TranscriptSegment } from "../shared/types";
+import type { OutputLang, TimestampBullet, TranscriptSegment } from "../shared/types";
 
 interface CaptionTrack {
   baseUrl: string;
@@ -12,28 +12,58 @@ interface Json3Event {
   segs?: Array<{ utf8?: string }>;
 }
 
+export interface YouTubeVideoData {
+  segments: TranscriptSegment[] | null;
+  chapters: TimestampBullet[];
+}
+
 /**
- * Fetches YouTube's built-in timedtext captions (json3) without navigating the active tab (REQ-3.1).
- * Tries watch-page HTML extraction first, then falls back to Innertube /youtubei/v1/player.
+ * Parses chapter timestamps (e.g. "03:07 (시트러스) 아틀리에 코롱...") from a video description.
  */
-export async function fetchYouTubeCaptions(
-  videoId: string,
-  preferredLang: OutputLang,
-): Promise<TranscriptSegment[] | null> {
-  // Strategy 1: Watch page HTML (works reliably when called from youtube.com content script)
-  try {
-    const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
-    const html = await fetch(watchUrl, { credentials: "include" }).then((r) => r.text());
-    const tracks = extractCaptionTracksFromText(html);
-    if (tracks && tracks.length > 0) {
-      const segments = await downloadAndParseTrack(tracks, preferredLang);
-      if (segments && segments.length > 0) return segments;
+export function parseChaptersFromDescription(description: string): TimestampBullet[] {
+  if (!description) return [];
+  const chapters: TimestampBullet[] = [];
+  const lineRegex = /^\s*(\d{1,2}:\d{2}(?::\d{2})?)\s+(.+)$/gm;
+  let match: RegExpExecArray | null;
+
+  while ((match = lineRegex.exec(description)) !== null) {
+    const timeStr = match[1] ?? "";
+    const rawLabel = (match[2] ?? "")
+      .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (!rawLabel || rawLabel.length < 2) continue;
+
+    const parts = timeStr.split(":").map(Number);
+    let seconds = 0;
+    if (parts.length === 2) {
+      seconds = (parts[0] ?? 0) * 60 + (parts[1] ?? 0);
+    } else if (parts.length === 3) {
+      seconds = (parts[0] ?? 0) * 3600 + (parts[1] ?? 0) * 60 + (parts[2] ?? 0);
     }
-  } catch (err) {
-    console.warn("[YT-AI] Watch HTML caption fetch failed:", err);
+
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    const timeLabel = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+
+    chapters.push({ seconds, timeLabel, text: rawLabel });
   }
 
-  // Strategy 2: Innertube Android client /youtubei/v1/player (returns unencrypted captionTracks)
+  return chapters;
+}
+
+/**
+ * Fetches both YouTube captions and description chapters without navigating the active tab (REQ-3.1).
+ */
+export async function fetchYouTubeVideoData(
+  videoId: string,
+  preferredLang: OutputLang,
+): Promise<YouTubeVideoData> {
+  let chapters: TimestampBullet[] = [];
+  let segments: TranscriptSegment[] | null = null;
+
+  // Strategy 1: Innertube Android client /youtubei/v1/player (returns clean shortDescription + captionTracks)
   try {
     const res = await fetch("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", {
       method: "POST",
@@ -51,19 +81,44 @@ export async function fetchYouTubeCaptions(
     });
     if (res.ok) {
       const json = (await res.json()) as {
+        videoDetails?: { shortDescription?: string };
         captions?: { playerCaptionsTracklistRenderer?: { captionTracks?: CaptionTrack[] } };
       };
+      if (json.videoDetails?.shortDescription) {
+        chapters = parseChaptersFromDescription(json.videoDetails.shortDescription);
+      }
       const tracks = json.captions?.playerCaptionsTracklistRenderer?.captionTracks;
       if (tracks && tracks.length > 0) {
-        const segments = await downloadAndParseTrack(tracks, preferredLang);
-        if (segments && segments.length > 0) return segments;
+        segments = await downloadAndParseTrack(tracks, preferredLang);
       }
     }
   } catch (err) {
-    console.warn("[YT-AI] Innertube caption fetch failed:", err);
+    console.warn("[YT-AI] Innertube video data fetch failed:", err);
   }
 
-  return null;
+  // Strategy 2: Watch page HTML fallback (when called from youtube.com content script)
+  if (!segments) {
+    try {
+      const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
+      const html = await fetch(watchUrl, { credentials: "include" }).then((r) => r.text());
+      const tracks = extractCaptionTracksFromText(html);
+      if (tracks && tracks.length > 0) {
+        segments = await downloadAndParseTrack(tracks, preferredLang);
+      }
+    } catch (err) {
+      console.warn("[YT-AI] Watch HTML caption fetch failed:", err);
+    }
+  }
+
+  return { segments, chapters };
+}
+
+export async function fetchYouTubeCaptions(
+  videoId: string,
+  preferredLang: OutputLang,
+): Promise<TranscriptSegment[] | null> {
+  const { segments } = await fetchYouTubeVideoData(videoId, preferredLang);
+  return segments;
 }
 
 async function downloadAndParseTrack(

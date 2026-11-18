@@ -10,7 +10,7 @@ import {
   setCachedVideoTarget,
   triggerAddToQueueOnCard,
 } from "../src/content/youtube-dom";
-import { fetchYouTubeCaptions } from "../src/offscreen/caption-fetcher";
+import { fetchYouTubeVideoData } from "../src/offscreen/caption-fetcher";
 import { detectOutputLang } from "../src/shared/classifier";
 import type { AnalysisResult, ExtensionMessage, VideoMetadata } from "../src/shared/types";
 
@@ -48,13 +48,14 @@ function updateActiveCardFromTarget(target: EventTarget | null, immediate = fals
 async function triggerAnalysis(video: VideoMetadata): Promise<void> {
   console.info(`%c✦ Analyzing: ${video.title}...`, "color:#A8C7FA;font-weight:bold;");
   const lang = detectOutputLang(video.title);
-  const prefetchedSegments = (await fetchYouTubeCaptions(video.videoId, lang)) ?? undefined;
+  const { segments, chapters } = await fetchYouTubeVideoData(video.videoId, lang);
 
   chrome.runtime
     .sendMessage({
       type: "ANALYZE_VIDEO",
       video,
-      prefetchedSegments,
+      prefetchedSegments: segments ?? undefined,
+      prefetchedChapters: chapters.length > 0 ? chapters : undefined,
     } satisfies ExtensionMessage)
     .catch((err) => console.error("[YT-AI] Failed to send analysis request:", err));
 }
@@ -137,7 +138,7 @@ export default defineContentScript({
         void triggerAnalysis(message.video);
       } else if (message.type === "ANALYSIS_RESULT") {
         latestResult = message.result;
-        void renderAnalysisToConsole(message.result, handleConsoleAction);
+        void renderAnalysisToConsole(message.result);
       } else if (message.type === "ANALYSIS_ERROR") {
         console.error(`[YT-AI] Analysis failed for "${message.video.title}":`, message.error);
       }

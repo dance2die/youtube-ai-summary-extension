@@ -48,8 +48,8 @@ export function getLocalizedLabels(lang: OutputLang) {
       telemetry: "클릭베이트 & 절약 시간",
       baitScore: "낚시성 지수 (0=정확, 5=어그로)",
       timeSaved: "절약 시간",
-      actions: "[O] 영상 열기  [Q] +대기열  [1-3] 구간 이동  [C] 복사",
-      consoleTip: "Tip: DevTools Console에서 `ytai.queue()` / `ytai.open()` 실행 가능",
+      actions: "ytai.open()  ytai.queue()  ytai.jump(1)  ytai.copy()",
+      consoleTip: "DevTools Console에서 명령어를 실행하세요.",
     };
   }
 
@@ -60,7 +60,7 @@ export function getLocalizedLabels(lang: OutputLang) {
     telemetry: "Clickbait Check & Time Saved",
     baitScore: "Bait Level (0=Accurate, 5=Clickbait)",
     timeSaved: "Time Saved",
-    actions: "[O] Open Video  [Q] +Add to Queue  [1-3] Jump  [C] Copy",
-    consoleTip: "Tip: Type `ytai.queue()` or `ytai.open()` in DevTools Console.",
+    actions: "ytai.open()  ytai.queue()  ytai.jump(1)  ytai.copy()",
+    consoleTip: "Run a command in the DevTools Console.",
   };
 }

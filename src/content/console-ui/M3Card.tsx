@@ -1,4 +1,4 @@
-import { Box, Text, useInput } from "@textjs/react";
+import { Box, Text } from "@textjs/react";
 import type { AnalysisResult } from "../../shared/types";
 import {
   getIntentBadge,
@@ -9,7 +9,6 @@ import {
 
 export interface M3CardProps {
   data: AnalysisResult;
-  onAction: (action: "open" | "queue" | "jump" | "copy", index?: number) => void;
 }
 
 function renderBaitMeter(score: number): string {
@@ -18,21 +17,11 @@ function renderBaitMeter(score: number): string {
   return `${"#".repeat(filled)}${"-".repeat(empty)} ${score.toFixed(1)}/5`;
 }
 
-export function M3Card({ data, onAction }: M3CardProps) {
+export function M3Card({ data }: M3CardProps) {
   const labels = getLocalizedLabels(data.outputLang);
   const intentChip = getIntentBadge(data.intent);
   const langChip = `[${data.outputLang.toUpperCase()}]`;
   const verdictColor = getVerdictColor(data.verdict);
-
-  useInput((e) => {
-    const k = e.key?.toLowerCase();
-    if (k === "o") onAction("open");
-    else if (k === "q") onAction("queue");
-    else if (k === "c") onAction("copy");
-    else if (k === "1") onAction("jump", 1);
-    else if (k === "2") onAction("jump", 2);
-    else if (k === "3") onAction("jump", 3);
-  });
 
   const metaLine = [
     data.video.channelName,
@@ -141,7 +130,7 @@ export function M3Card({ data, onAction }: M3CardProps) {
         </Text>
       </Box>
 
-      {/* Interactive Action Bar */}
+      {/* DevTools Console commands */}
       <Box flexDirection="column" marginTop={1} flexShrink={0}>
         <Text bold color={M3_COLORS.primary}>
           {labels.actions}
