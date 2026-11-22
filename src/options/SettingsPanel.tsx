@@ -5,16 +5,13 @@ import {
 } from "../offscreen/builtin-ai";
 import { DEFAULT_SETTINGS, getSettings, saveSettings } from "../shared/storage";
 
-const CHROME_FLAGS = [
-  "chrome://flags/#optimization-guide-on-device-model",
-  "chrome://flags/#prompt-api-for-gemini-nano",
-];
+const CHROME_FLAGS = ["chrome://flags/#prompt-api"];
 
-const EDGE_FLAGS = ["edge://flags/#edge-llm-prompt-api-for-phi-mini"];
+const EDGE_FLAGS = ["edge://flags/#edge-prompt-api"];
 
 export function SettingsPanel() {
   const [useBuiltInAI, setUseBuiltInAI] = useState(DEFAULT_SETTINGS.useBuiltInAI);
-  const [aiStatus, setAiStatus] = useState<BuiltInAIStatus>("unavailable");
+  const [aiStatus, setAiStatus] = useState<BuiltInAIStatus | "checking">("checking");
   const [copiedFlag, setCopiedFlag] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState(false);
 
@@ -38,10 +35,14 @@ export function SettingsPanel() {
 
   const statusBadge =
     aiStatus === "available"
-      ? { text: "🟢 Ready (On-device model active)", bg: "#123823", fg: "#6DD58C" }
-      : aiStatus === "downloadable" || aiStatus === "downloading"
-        ? { text: `🟡 ${aiStatus === "downloading" ? "Downloading model..." : "Downloadable on first use"}`, bg: "#3B2E00", fg: "#FDE293" }
-        : { text: "🔴 Flag Setup Required (Using Extractive Local Mode)", bg: "#3D1B1A", fg: "#F2B8B5" };
+      ? { text: "🟢 Available in settings page", bg: "#123823", fg: "#6DD58C" }
+      : aiStatus === "downloadable"
+        ? { text: "🟡 Model download required", bg: "#3B2E00", fg: "#FDE293" }
+        : aiStatus === "downloading"
+          ? { text: "🟡 Model download in progress", bg: "#3B2E00", fg: "#FDE293" }
+          : aiStatus === "checking"
+            ? { text: "Checking model availability...", bg: "#282A2E", fg: "#C4C7C5" }
+            : { text: "🔴 Unavailable in settings page", bg: "#3D1B1A", fg: "#F2B8B5" };
 
   return (
     <div
@@ -99,8 +100,7 @@ export function SettingsPanel() {
               Enhance Direct Answer with Browser Built-in AI
             </div>
             <div style={{ fontSize: 12, color: "#C4C7C5", marginTop: 4 }}>
-              Uses Chrome <strong>Gemini Nano</strong> or Edge <strong>Phi-4-mini</strong>{" "}
-              (Prompt API) to rewrite extracted highlights into 1–2 crisp sentences.
+              Uses the browser's on-device Prompt API to synthesize 1–2 sentences from the start of the transcript.
             </div>
           </div>
         </label>
@@ -134,7 +134,12 @@ export function SettingsPanel() {
           </div>
 
           <div style={{ fontSize: 12, color: "#C4C7C5", marginBottom: 10 }}>
-            <strong style={{ color: "#E3E3E3" }}>Google Chrome (Gemini Nano):</strong>
+            Offscreen availability may differ. This extension does not start the download when the model
+            is downloadable or downloading; check the browser's model status and setup guidance below.
+          </div>
+
+          <div style={{ fontSize: 12, color: "#C4C7C5", marginBottom: 10 }}>
+            <strong style={{ color: "#E3E3E3" }}>Google Chrome:</strong>
             {CHROME_FLAGS.map((flag) => (
               <div
                 key={flag}
@@ -171,8 +176,8 @@ export function SettingsPanel() {
               </div>
             ))}
             <div style={{ marginTop: 6 }}>
-              Set Optimization Guide to <em>Enabled BypassPrefRequirement</em> &amp; Prompt API to{" "}
-              <em>Enabled</em>.{" "}
+              Chrome may not require a flag. If needed, check the current documentation and restart
+              after changing a flag. Names and availability vary by version.{" "}
               <a
                 href="https://developer.chrome.com/docs/ai/prompt-api"
                 target="_blank"
@@ -185,7 +190,7 @@ export function SettingsPanel() {
           </div>
 
           <div style={{ fontSize: 12, color: "#C4C7C5", marginTop: 12 }}>
-            <strong style={{ color: "#E3E3E3" }}>Microsoft Edge (Phi-4-mini):</strong>
+            <strong style={{ color: "#E3E3E3" }}>Microsoft Edge:</strong>
             {EDGE_FLAGS.map((flag) => (
               <div
                 key={flag}
@@ -222,9 +227,10 @@ export function SettingsPanel() {
               </div>
             ))}
             <div style={{ marginTop: 6 }}>
-              Set to <em>Enabled</em> and relaunch.{" "}
+              If available, set Prompt API to <em>Enabled</em> and restart Edge. Names and availability
+              vary by version.{" "}
               <a
-                href="https://learn.microsoft.com/en-us/microsoft-edge/ai/prompt-api"
+                href="https://learn.microsoft.com/en-us/microsoft-edge/web-platform/prompt-api"
                 target="_blank"
                 rel="noreferrer"
                 style={{ color: "#A8C7FA" }}

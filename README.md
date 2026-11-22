@@ -38,23 +38,23 @@ The old single-key shortcuts are removed: the console card does not capture page
 
 Open the extension's popup or options page and enable **Enhance Direct Answer with Browser Built-in AI**. This preference is off by default. The browser may need an eligible device, sufficient disk space, an unmetered connection, appropriate experimental features, and a downloaded model. Availability varies by browser version, profile, settings, and execution context.
 
-**Important:** The current options page says a downloadable model is downloaded on first use. That is misleading: the extension currently returns its extractive fallback when the model is `downloadable` or `downloading`; it does not start that download itself. A Ready badge in the options page also does not prove the offscreen analysis context can use the model.
+**Important:** The extension currently returns its extractive fallback when the model is `downloadable` or `downloading`; it does not start that download itself. The availability status on the options page is checked in that page, not in the offscreen analysis context, and does not prove an analysis used the model.
 
 ### Chrome
 
 1. Consult the current [Chrome Prompt API documentation](https://developer.chrome.com/docs/ai/prompt-api) for supported versions, device requirements, and model download instructions. Update Chrome if needed.
-2. Enable the extension's browser-AI setting. If a required browser Prompt API flag is offered by your Chrome version, follow the current Chrome documentation and restart the browser after changing it. Flags and names can change.
+2. Enable the extension's browser-AI setting. Current Chrome may not require flags for the Prompt API; `chrome://flags/#prompt-api` is offered in some versions. Follow the current Chrome documentation and restart after changing any flag. Flag names and availability can change.
 3. Check `chrome://on-device-internals` for model status, if available. Chrome's [Prompt API playground](https://chrome.dev/web-ai-demos/prompt-api-playground/) can help test or initiate the browser-managed model download; follow its instructions and use only non-sensitive test text. Model download and use may require user interaction.
 4. Once the model is ready, try an analysis again. Chrome synthesis in the user's regular profile has not been independently verified for this project.
 
 ### Edge
 
-1. Consult [Microsoft's Prompt API documentation](https://learn.microsoft.com/en-us/microsoft-edge/web-platform/prompt-api) for supported channels, device requirements, and the current **Prompt API for on-device language model** flag. Enable it if offered and restart Edge. Microsoft describes the API as a developer preview for Dev and Canary; availability can differ in other builds.
+1. Consult [Microsoft's Prompt API documentation](https://learn.microsoft.com/en-us/microsoft-edge/web-platform/prompt-api) for supported versions, device requirements, and the current **Prompt API** flag. For local testing on Edge 158 or later, enable it if offered and restart Edge. One user reported using `edge://flags/#edge-prompt-api`; flag names and availability may differ by version.
 2. Enable the extension's browser-AI setting.
 3. If a model is not ready, inspect `edge://on-device-internals/`. In one Edge Stable 157 profile, the **Broker State → Use Cases** controls were present; the user requested use cases there, the `edge_base_model` downloaded, and `prompt_api` showed **Available**. A summary subsequently worked. The exact flags that made those controls appear and the earlier failure state are unknown; this is a troubleshooting observation, not a guaranteed setup procedure. If a `prompt_api` request control is available, try that specific control and wait for the asset to show **Ready**.
-4. Retry the analysis. If the controls or model are unavailable, follow Microsoft's current documentation; do not assume all use cases or experimental flags must be enabled.
+4. Retry the analysis. In one Edge 158 profile, the user reported that offscreen availability changed from API missing to `available` after enabling the Prompt API flag. This confirms availability in that context, not successful generation or summary quality. If the controls or model are unavailable, follow Microsoft's current documentation; do not assume all use cases or experimental flags must be enabled.
 
-The model is browser-managed; its exact identity and capabilities may differ from the model names shown in the prototype's options UI. A model download is a network operation, not evidence that inference uses a remote AI service. The project intends inference to stay on-device, but a complete network audit is still pending.
+The model is browser-managed; its exact identity and capabilities vary by browser and version. A model download is a network operation, not evidence that inference uses a remote AI service. The project intends inference to stay on-device, but a complete network audit is still pending.
 
 ## Current limitations
 
