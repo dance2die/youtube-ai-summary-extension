@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from "bun:test";
+import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SettingsPanel } from "../SettingsPanel";
+import { setToolbarPopupWidth } from "../popup-layout";
 
 const originalModel = Object.getOwnPropertyDescriptor(globalThis, "LanguageModel");
 const originalActEnvironment = Object.getOwnPropertyDescriptor(globalThis, "IS_REACT_ACT_ENVIRONMENT");
@@ -35,6 +37,38 @@ afterEach(async () => {
 });
 
 describe("built-in AI setup guidance", () => {
+  it("uses a fluid border-box container instead of a fixed minimum width", async () => {
+    await renderSettings("available");
+    const panel = container?.firstElementChild as HTMLElement;
+    expect(panel.style.width).toBe("100%");
+    expect(panel.style.boxSizing).toBe("border-box");
+    expect(panel.style.minWidth).toBe("");
+  });
+
+  it("sets a device-width viewport in the options page and popup", () => {
+    for (const entry of ["options", "popup"]) {
+      const html = readFileSync(new URL(`../../../entrypoints/${entry}/index.html`, import.meta.url), "utf8");
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      expect(doc.querySelector('meta[name="viewport"]')?.getAttribute("content"))
+        .toBe("width=device-width, initial-scale=1");
+    }
+  });
+
+  it("gives the toolbar popup a usable preferred width without exceeding the viewport", () => {
+    const html = readFileSync(new URL("../../../entrypoints/popup/index.html", import.meta.url), "utf8");
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    expect(doc.querySelector("style")?.textContent).toMatch(/width:\s*min\(420px,\s*100%\)/);
+  });
+
+  it("sets a preferred width only for an actual toolbar popup", () => {
+    const toolbarBody = document.createElement("div");
+    const pageBody = document.createElement("div");
+    setToolbarPopupWidth(toolbarBody, window, [window]);
+    setToolbarPopupWidth(pageBody, window, []);
+    expect(toolbarBody.style.width).toBe("420px");
+    expect(pageBody.style.width).toBe("");
+  });
+
   it("shows a checking state until availability resolves", async () => {
     Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, value: true });
     let resolveStatus: (status: string) => void = () => {};

@@ -50,8 +50,9 @@ export function SettingsPanel() {
         fontFamily: "'Google Sans', 'Segoe UI', Roboto, sans-serif",
         backgroundColor: "#131314",
         color: "#E3E3E3",
-        minWidth: 380,
-        maxWidth: 580,
+        width: "100%",
+        maxWidth: 620,
+        boxSizing: "border-box",
         padding: 20,
         margin: "0 auto",
       }}
