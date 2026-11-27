@@ -23,9 +23,9 @@ bun run build:edge   # Edge:   .output/edge-mv3
 ## Use it
 
 1. Open YouTube (e.g., the homepage or search feed).
-2. On a supported video card, either open its **⋮** menu and select **AI: Summary** (or **AI: Answer this** / **AI: Why watch?**) or right-click the card and choose **🤖 AI: Summary** (or its intent-specific label).
+2. On a supported video card, either open its **⋮** menu and select **AI: Summary** (or **AI: Answer this** / **AI: Why watch?**) or right-click the card and choose **🤖 AI: Summary (&X)** (or its intent-specific label with the `(&X)` keyboard mnemonic).
 3. An in-page toast confirms the video was queued (or alerts you if it is already queued/ready), and the toolbar icon badge displays the pending/active count. Videos are processed sequentially (1 at a time) in FIFO order.
-4. Click the extension toolbar icon to open the **Side Panel** directly. Track live stages (`Queued` → `Fetching captions…` → `Analyzing…` → `Ready` / `Failed`) in the Master list, and click any completed card to open the Detail view with the summary, per-video fallback notice (if any), read-only timeline, and a plain **Open on YouTube ↗** link.
+4. Click the extension toolbar icon to open the **Side Panel** directly (typography scales with the active tab's zoom via `rem` + `useTabZoom`). Track live stages (`Queued` → `Fetching captions…` → `Analyzing…` → `Ready` / `Failed`) in the Master list, and click any completed card to open the Detail view with the summary, per-video fallback notice (if any), read-only timeline, plain **Open on YouTube ↗** link, floating bottom-left **← Back** button, and `Alt+ArrowLeft` back shortcut.
 5. Click the **⚙️** icon in the Side Panel header to open the Options page (`useBuiltInAI` toggle and `maxSavedSummaries` session retention cap, default `100`, range `1–500`).
 6. Queue state lives in `chrome.storage.session`: it clears on browser restart, via the Side Panel **Clear** button, or when reloading a non-`/watch` YouTube feed page (opening or reloading a `/watch` tab does not wipe the session).
 
@@ -70,7 +70,7 @@ The extension is built with WXT (Manifest V3) and split into browser entrypoints
 
 ## Local Interface & Invariants
 
-- `[wxt.config.ts:default]` — WXT configuration (`defineConfig`) enabling `@wxt-dev/module-react` and declaring MV3 manifest permissions (`contextMenus`, `storage`, `offscreen`, `sidePanel`), `action: { default_title: "YouTube AI Summaries" }`, host permissions (`*://*.youtube.com/*`), and extension page CSP (`script-src 'self' 'wasm-unsafe-eval'; object-src 'self';`).
+- `[wxt.config.ts:default]` — WXT configuration (`defineConfig`) enabling `@wxt-dev/module-react`, registering a `build:publicAssets` hook that bundles local ONNX Runtime Web assets (`ort/ort-wasm-simd-threaded.asyncify.{mjs,wasm}`), and declaring MV3 manifest permissions (`contextMenus`, `storage`, `offscreen`, `sidePanel`, `declarativeNetRequestWithHostAccess`), `action: { default_title: "YouTube AI Summaries" }`, host permissions (`*://*.youtube.com/*`), and extension page CSP (`script-src 'self' 'wasm-unsafe-eval'; object-src 'self';`).
 
 ## Subdirectories & System Boundaries
 
@@ -86,7 +86,7 @@ The extension is built with WXT (Manifest V3) and split into browser entrypoints
 
 ## Global Side Effects
 
-- **Chrome extension APIs**: Configures `chrome.sidePanel.setPanelBehavior`, registers the `🤖` context menu, creates/closes an offscreen document (`offscreen.html`), updates `chrome.action.setBadgeText`, exchanges `chrome.runtime` / `chrome.tabs` messages, persists `ytAiExtensionSettings` in `chrome.storage.sync`, and persists `ytAiSessionQueue` in `chrome.storage.session`.
+- **Chrome extension APIs**: Configures `chrome.sidePanel.setPanelBehavior`, installs a dynamic `declarativeNetRequest` rule stripping `Origin`/`Referer` on YouTube Innertube `/youtubei/v1/player` requests (`ensureYouTubeInnertubeHeaderRule`), registers the `🤖` (`&X`) context menu, creates/closes an offscreen document (`offscreen.html`), updates `chrome.action.setBadgeText`, exchanges `chrome.runtime` / `chrome.tabs` messages (including `GET_VIDEO_METADATA` lookups between background and the YouTube content script), attaches `chrome.tabs` zoom/activation listeners in the Side Panel (`useTabZoom`), persists `ytAiExtensionSettings` in `chrome.storage.sync`, and persists `ytAiSessionQueue` in `chrome.storage.session`.
 - **YouTube DOM**: Attaches capture-phase listeners and a `MutationObserver` on `*://*.youtube.com/*`, injects `#yt-ai-insight-menu-item`, and mounts a Shadow-DOM toast overlay.
 - **Network & local ML runtimes**: Fetches YouTube Innertube player data, watch HTML, and `fmt=json3` caption tracks from the offscreen worker; lazily loads on-device WASM/WebGPU singletons (`@desert-ant-labs/gist`, `@desert-ant-labs/voz`, `open-jev`) and optional browser `LanguageModel` sessions.
 

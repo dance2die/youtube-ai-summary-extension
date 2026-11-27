@@ -16,8 +16,8 @@ Replace the one-size-fits-all caption-fragment display with a type-aware, source
 | `src/offscreen/desert-ant.ts` | Gist topic tag and deterministic fragment selection; two chapters trigger a generic chapter list | Keep topic separate; replace the unconditional chapter shortcut with type-aware evidence selection |
 | `src/offscreen/builtin-ai.ts` | Optional Prompt API; sends only first 2,200 characters | One local model boundary for structured, bounded type-specific synthesis |
 | `src/shared/types.ts` | Fixed direct-answer/verdict/moments result | Extend/migrate result contract and message consumers together |
-| `src/content/console-ui/M3Card.tsx`, `render.tsx`, `theme.ts` | Render/copy one fixed layout; card height capped | Render type-specific output, completeness, provenance and full-copy behavior |
-| `entrypoints/youtube.content.ts`, `entrypoints/ytai-main.content.ts` | Actions and existing `ytai.jump(index)` bridge | Preserve actions and validate all-item navigation/order |
+| `entrypoints/sidepanel/`, `src/sidepanel/` *(replaces removed `src/content/console-ui/M3Card.tsx`, `render.tsx`, `theme.ts`)* | Side Panel Master/Detail UI (`docs/designs/side-panel-queue.md`); keeps `open-jev` text verdicts without numeric bait scores (R6.4 override) and renders a read-only timeline (R7.4 override) | Render type-specific headings (R1.3), `coverage`, completeness, and provenance in `src/sidepanel/DetailView.tsx` once Task 3.1 lands |
+| `entrypoints/youtube.content.ts` *(removed `entrypoints/ytai-main.content.ts`)* | Enqueues cards from YouTube menus and renders toasts (`window.ytai.*` / `ytai.jump()` bridge and Watch Queue automation removed per `docs/designs/side-panel-queue.md` R7.4 override) | Preserve menu/enqueue actions and align with the Side Panel read-only timeline |
 | `src/shared/storage.ts`, `src/options/SettingsPanel.tsx` | Local browser AI defaults off; options surface | Respect current preference; show model status accurately; no default change without decision |
 
 ## Data flow

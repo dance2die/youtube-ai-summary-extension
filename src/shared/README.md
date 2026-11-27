@@ -11,15 +11,17 @@ Defines shared TypeScript contracts across content, Side Panel, background, offs
 - `MIN_SAVED_SUMMARIES_LIMIT` / `MAX_SAVED_SUMMARIES_LIMIT` / `DEFAULT_SETTINGS` / `SETTINGS_STORAGE_KEY` / `clampMaxSavedSummaries` / `getSettings` / `saveSettings` (`[storage.ts]`): Manages `ExtensionSettings` (`useBuiltInAI: false`, `maxSavedSummaries: 100`, clamped to integer `1..500`) in `chrome.storage.sync` (`ytAiExtensionSettings`).
 - `SESSION_QUEUE_STORAGE_KEY` / `EMPTY_SESSION_QUEUE` / `getSessionQueue` / `enqueueJob` / `activateJob` / `markJobStage` / `completeJob` / `failJob` / `trimTerminalJobs` / `deleteTerminalJob` / `clearSessionQueue` / `getNextQueuedJob` / `getPendingCount` (`[queue-store.ts]`): Pure helpers and `chrome.storage.session` wrappers for the FIFO session queue (`ytAiSessionQueue`).
 - `ParsedYouTubeUrl` / `extractVideoIdFromUrl` / `getThumbnailUrl` (`[youtube-url.ts]`): Parses YouTube watch/Shorts/`youtu.be` URLs and derives `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` thumbnails at render time.
-- Domain & messaging types (`[types.ts]`): `IntentType`, `OutputLang`, `VerdictType`, `VideoMetadata`, `TimestampBullet`, `TranscriptSegment`, `JobStage`, `FallbackInfo`, `AnalysisResult`, `QueueJob`, `SessionQueueState`, `EnqueueStatus`, `ExtensionSettings`, and `ExtensionMessage`.
+- `YOUTUBE_INNERTUBE_DNR_RULE_ID` / `ensureYouTubeInnertubeHeaderRule` (`[youtube-dnr.ts]`): Installs a dynamic `declarativeNetRequest` rule removing `Origin` and `Referer` on extension-initiated `||youtube.com/youtubei/v1/player` requests to prevent 403 Forbidden.
+- Domain & messaging types (`[types.ts]`): `IntentType`, `OutputLang`, `VerdictType`, `VideoMetadata`, `TimestampBullet`, `TranscriptSegment`, `JobStage`, `FallbackInfo`, `AnalysisResult`, `QueueJob`, `SessionQueueState`, `EnqueueStatus`, `ExtensionSettings`, and `ExtensionMessage` (including `GET_VIDEO_METADATA`).
 
 ## Invariants
 - Deterministic intent precedence: `classifyVideoIntent` evaluates `QUESTION_BAIT_PATTERNS` (`"answer"`) before `isShorts || WHY_WATCH_PATTERNS` (`"why"`), defaulting to `"summary"` (`[classifier.ts:classifyVideoIntent]`).
 - Default-safe settings retrieval & clamping: `getSettings` always merges over `DEFAULT_SETTINGS` and clamps `maxSavedSummaries` to an integer in `1..500` (`[storage.ts:clampMaxSavedSummaries]`, `[storage.ts:getSettings]`).
-- Queue invariants: `enqueueJob` blocks active/queued/ready duplicates and replaces failed duplicates; `markJobStage`, `completeJob`, and `failJob` no-op when `jobId !== activeJobId`; `trimTerminalJobs` evicts oldest terminal jobs by `completedAt`; `deleteTerminalJob` only deletes `ready`/`failed` items (`[queue-store.ts]`).
+- Queue invariants: `enqueueJob` blocks active/queued/ready duplicates and replaces failed duplicates; `markJobStage`, `completeJob`, and `failJob` no-op when `jobId !== activeJobId`; `completeJob` fills an empty `job.video.title` from `result.video.title` without overwriting an already-known title; `trimTerminalJobs` evicts oldest terminal jobs by `completedAt`; `deleteTerminalJob` only deletes `ready`/`failed` items (`[queue-store.ts]`).
 
 ## Side Effects
 - Reads and writes `chrome.storage.sync` (`ytAiExtensionSettings`) and `chrome.storage.session` (`ytAiSessionQueue`).
+- Registers dynamic header-stripping rules via `chrome.declarativeNetRequest.updateDynamicRules` (`[youtube-dnr.ts:ensureYouTubeInnertubeHeaderRule]`).
 
 ## Verification
 - Run: `bun run test`
