@@ -132,12 +132,38 @@ async function downloadAndParseTrack(
   u.searchParams.set("fmt", "json3");
   const json3Url = u.toString();
 
-  const res = await fetch(json3Url);
-  if (!res.ok) return null;
+  const candidateUrls = json3Url === chosen.baseUrl ? [json3Url] : [json3Url, chosen.baseUrl];
 
-  const textBody = await res.text();
-  if (!textBody) return null;
+  for (const url of candidateUrls) {
+    try {
+      const res = await fetch(url, { credentials: "include" });
+      if (!res.ok) continue;
 
+      const textBody = await res.text();
+      if (!textBody) continue;
+
+      const parsed = parseCaptionBody(textBody);
+      if (parsed && parsed.length > 0) {
+        return parsed;
+      }
+    } catch {
+      // Try next candidate URL
+    }
+  }
+
+  return null;
+}
+
+function decodeBasicXmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, "&")
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+}
+
+function parseCaptionBody(textBody: string): TranscriptSegment[] | null {
   // Handle JSON3 format
   if (textBody.trimStart().startsWith("{")) {
     const data = JSON.parse(textBody) as { events?: Json3Event[] };
@@ -162,20 +188,42 @@ async function downloadAndParseTrack(
 
       segments.push({ startSeconds, endSeconds, text });
     }
-    return mergeShortSegments(segments);
+    return segments.length > 0 ? mergeShortSegments(segments) : null;
   }
 
-  // Fallback XML parser (<p t="ms" d="ms">...</p>)
+  // Fallback srv3 XML parser (<p t="ms" d="ms">...</p>)
   if (textBody.includes("<p ")) {
     const segments: TranscriptSegment[] = [];
     const pRegex = /<p\s+[^>]*t="(\d+)"[^>]*>([\s\S]*?)<\/p>/g;
     let match: RegExpExecArray | null;
     while ((match = pRegex.exec(textBody)) !== null) {
       const startMs = Number(match[1]);
-      const rawText = (match[2] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      const rawText = decodeBasicXmlEntities(
+        (match[2] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+      );
       if (rawText) {
         const startSeconds = Math.floor(startMs / 1000);
         segments.push({ startSeconds, endSeconds: startSeconds + 4, text: rawText });
+      }
+    }
+    if (segments.length > 0) return mergeShortSegments(segments);
+  }
+
+  // Fallback standard timedtext XML parser (<text start="s" dur="s">...</text>)
+  if (textBody.includes("<text ")) {
+    const segments: TranscriptSegment[] = [];
+    const textRegex = /<text\s+[^>]*start="([\d.]+)"(?:[^>]*dur="([\d.]+)")?[^>]*>([\s\S]*?)<\/text>/g;
+    let match: RegExpExecArray | null;
+    while ((match = textRegex.exec(textBody)) !== null) {
+      const startSec = Number(match[1]);
+      const durSec = match[2] ? Number(match[2]) : 4;
+      const rawText = decodeBasicXmlEntities(
+        (match[3] ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+      );
+      if (rawText && Number.isFinite(startSec)) {
+        const startSeconds = Math.floor(startSec);
+        const endSeconds = Math.max(startSeconds + 1, Math.floor(startSec + (Number.isFinite(durSec) ? durSec : 4)));
+        segments.push({ startSeconds, endSeconds, text: rawText });
       }
     }
     if (segments.length > 0) return mergeShortSegments(segments);

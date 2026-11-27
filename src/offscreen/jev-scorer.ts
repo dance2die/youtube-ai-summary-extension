@@ -1,4 +1,5 @@
 import type { IntentType, VerdictType } from "../shared/types";
+import { configureOnnxRuntime, hasExtensionUrlResolver } from "./onnx-runtime";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let jevInstance: any = null;
@@ -18,6 +19,10 @@ export async function scoreWithJev(
   intent: IntentType,
 ): Promise<JevVerdictResult> {
   try {
+    if (hasExtensionUrlResolver()) {
+      const { env } = await import("@huggingface/transformers");
+      configureOnnxRuntime(env);
+    }
     const { OpenJev, choice } = await import("open-jev");
     if (!jevInstance) {
       jevInstance = await OpenJev.load({

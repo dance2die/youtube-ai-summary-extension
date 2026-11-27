@@ -26,6 +26,7 @@ import type {
   SessionQueueState,
   VideoMetadata,
 } from "../src/shared/types";
+import { ensureYouTubeInnertubeHeaderRule } from "../src/shared/youtube-dnr";
 import { extractVideoIdFromUrl } from "../src/shared/youtube-url";
 
 const MENU_ID = "yt-ai-insight-context-item";
@@ -331,6 +332,7 @@ export function registerBackgroundListeners(options?: BackgroundOptions): void {
     });
   });
 
+  void ensureYouTubeInnertubeHeaderRule();
   void setOpenPanelOnActionClick();
   void reconcileOnStartup();
 }
