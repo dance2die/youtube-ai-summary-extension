@@ -51,7 +51,7 @@ export function VerdictBadge({ verdict }: { verdict: VerdictType }) {
         display: "inline-block",
         padding: "2px 8px",
         borderRadius: 999,
-        fontSize: 11,
+        fontSize: "0.6875rem",
         fontWeight: 600,
         letterSpacing: "0.02em",
         backgroundColor: palette.bg,
@@ -95,7 +95,7 @@ export function VideoThumbnail({
           alignItems: "center",
           justifyContent: "center",
           color: "#9AA0A6",
-          fontSize: 11,
+          fontSize: "0.6875rem",
           flexShrink: 0,
           userSelect: "none",
         }}
@@ -142,11 +142,11 @@ export function MasterList({
           padding: "32px 16px",
           textAlign: "center",
           color: "#C4C7C5",
-          fontSize: 13,
+          fontSize: "0.8125rem",
           lineHeight: 1.5,
         }}
       >
-        <div style={{ fontSize: 15, fontWeight: 600, color: "#E3E3E3", marginBottom: 6 }}>
+        <div style={{ fontSize: "0.9375rem", fontWeight: 600, color: "#E3E3E3", marginBottom: 6 }}>
           No summaries yet
         </div>
         <div>
@@ -187,7 +187,7 @@ export function MasterList({
             >
               <div
                 style={{
-                  fontSize: 13,
+                  fontSize: "0.8125rem",
                   fontWeight: 600,
                   color: "#E3E3E3",
                   overflow: "hidden",
@@ -204,7 +204,7 @@ export function MasterList({
                   display: "inline-flex",
                   alignItems: "center",
                   gap: 6,
-                  fontSize: 12,
+                  fontSize: "0.75rem",
                   color: "#A8C7FA",
                 }}
               >
@@ -252,7 +252,7 @@ export function MasterList({
               >
                 <div
                   style={{
-                    fontSize: 13,
+                    fontSize: "0.8125rem",
                     fontWeight: 600,
                     color: "#E3E3E3",
                     lineHeight: 1.35,
@@ -280,7 +280,7 @@ export function MasterList({
                     border: "none",
                     color: "#C4C7C5",
                     cursor: "pointer",
-                    fontSize: 16,
+                    fontSize: "1rem",
                     lineHeight: 1,
                     padding: "2px 4px",
                     borderRadius: 6,
@@ -309,7 +309,7 @@ export function MasterList({
                         display: "inline-block",
                         padding: "2px 6px",
                         borderRadius: 999,
-                        fontSize: 10,
+                        fontSize: "0.625rem",
                         fontWeight: 600,
                         backgroundColor: "#282A2E",
                         color: "#FDE293",
@@ -325,7 +325,7 @@ export function MasterList({
                   data-testid="failure-message"
                   style={{
                     marginTop: 6,
-                    fontSize: 12,
+                    fontSize: "0.75rem",
                     color: "#F2B8B5",
                     lineHeight: 1.35,
                   }}

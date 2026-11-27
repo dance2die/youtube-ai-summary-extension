@@ -19,6 +19,29 @@ function findMenuListContainer(popup: Element): Element | null {
 }
 
 /**
+ * Relaxes Polymer's pre-injection max-height/max-width caps on classic
+ * ytd-menu-popup-renderer / tp-yt-iron-dropdown popups so appending our item
+ * does not trigger unnecessary vertical or horizontal scrollbars.
+ */
+function relaxPopupSizeConstraints(popup: Element, listbox: Element): void {
+  if (popup instanceof HTMLElement) {
+    popup.style.maxHeight = "calc(100vh - 24px)";
+    popup.style.maxWidth = "none";
+    popup.style.height = "auto";
+  }
+
+  const dropdown = popup.closest("tp-yt-iron-dropdown") as HTMLElement | null;
+  if (dropdown) {
+    dropdown.style.maxHeight = "calc(100vh - 24px)";
+    dropdown.style.maxWidth = "none";
+  }
+
+  if (listbox instanceof HTMLElement) {
+    listbox.style.overflowX = "hidden";
+  }
+}
+
+/**
  * Injects our dynamic AI menu item into YouTube's native 3-dot (⋮) popup menu (REQ-1.5).
  */
 export function injectIntoYouTubePopupMenu(
@@ -35,6 +58,7 @@ export function injectIntoYouTubePopupMenu(
   const existing = listbox.querySelector(`#${INJECTED_ITEM_ID}`);
   if (existing) {
     if (existing.getAttribute("data-video-id") === metadata.videoId) {
+      relaxPopupSizeConstraints(popup, listbox);
       return true;
     }
     existing.remove();
@@ -47,7 +71,7 @@ export function injectIntoYouTubePopupMenu(
   item.setAttribute("role", "menuitem");
   item.setAttribute("tabindex", "0");
   item.style.cssText =
-    "display:flex;align-items:center;gap:12px;padding:0 16px;min-height:36px;cursor:pointer;font-family:Roboto,Arial,sans-serif;font-size:14px;font-weight:500;color:#A8C7FA;";
+    "display:flex;align-items:center;gap:12px;padding:0 16px;min-height:36px;box-sizing:border-box;white-space:nowrap;cursor:pointer;font-family:Roboto,Arial,sans-serif;font-size:14px;font-weight:500;color:#A8C7FA;";
 
   const icon = document.createElement("span");
   icon.textContent = "✦";
@@ -63,7 +87,8 @@ export function injectIntoYouTubePopupMenu(
     e.preventDefault();
     e.stopPropagation();
 
-    // Properly close YouTube's iron-dropdown so Polymer releases its scroll-lock
+    // Properly close YouTube's iron-dropdown without dispatching Escape
+    // (a bubbling Escape keydown triggers YouTube's global "Close queue?" dialog)
     const dropdown = popup.closest("tp-yt-iron-dropdown") as
       | (HTMLElement & { close?: () => void })
       | null;
@@ -71,17 +96,17 @@ export function injectIntoYouTubePopupMenu(
       if (typeof dropdown.close === "function") {
         dropdown.close();
       } else {
-        dropdown.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: "Escape",
-            code: "Escape",
-            keyCode: 27,
-            bubbles: true,
-            composed: true,
-          }),
-        );
+        const backdrop = document.querySelector(
+          "tp-yt-iron-overlay-backdrop[opened]",
+        ) as HTMLElement | null;
+        if (backdrop) {
+          backdrop.click();
+          backdrop.removeAttribute("opened");
+          backdrop.style.display = "none";
+        }
         dropdown.style.display = "none";
         dropdown.removeAttribute("opened");
+        dropdown.setAttribute("aria-hidden", "true");
       }
     }
 
@@ -93,6 +118,7 @@ export function injectIntoYouTubePopupMenu(
   });
 
   listbox.appendChild(item);
+  relaxPopupSizeConstraints(popup, listbox);
   return true;
 }
 

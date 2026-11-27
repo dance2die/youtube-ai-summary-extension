@@ -11,10 +11,28 @@ import type {
   VideoMetadata,
 } from "../../shared/types";
 import { SidePanelApp } from "../SidePanelApp";
+import { computeRelativeZoomPercent } from "../useTabZoom";
 
 type StorageChangeListener = (
   changes: Record<string, { oldValue?: unknown; newValue?: unknown }>,
 ) => void;
+
+type ZoomChangeListener = (zoomChangeInfo: {
+  tabId: number;
+  oldZoomFactor: number;
+  newZoomFactor: number;
+}) => void;
+
+type TabActivatedListener = (activeInfo: {
+  tabId: number;
+  windowId: number;
+}) => void;
+
+interface TabsMockOptions {
+  activeTabId: number;
+  zoomByTab: Record<number, number>;
+  defaultZoomByTab?: Record<number, number>;
+}
 
 const originalChrome = Object.getOwnPropertyDescriptor(globalThis, "chrome");
 const originalActEnvironment = Object.getOwnPropertyDescriptor(
@@ -25,6 +43,8 @@ const originalActEnvironment = Object.getOwnPropertyDescriptor(
 let root: Root | undefined;
 let container: HTMLDivElement | undefined;
 let storageListeners: Set<StorageChangeListener> = new Set();
+let zoomChangeListeners: Set<ZoomChangeListener> = new Set();
+let tabActivatedListeners: Set<TabActivatedListener> = new Set();
 let sentMessages: unknown[] = [];
 let openOptionsPageCalls = 0;
 
@@ -76,12 +96,46 @@ function makeJob(overrides: Partial<QueueJob> & { jobId: string }): QueueJob {
   };
 }
 
-function setupChromeMock(initialState: SessionQueueState) {
+function setupChromeMock(
+  initialState: SessionQueueState,
+  tabsOptions?: TabsMockOptions,
+) {
   storageListeners = new Set();
+  zoomChangeListeners = new Set();
+  tabActivatedListeners = new Set();
   sentMessages = [];
   openOptionsPageCalls = 0;
 
   let currentState = initialState;
+  const zoomByTab = { ...(tabsOptions?.zoomByTab ?? {}) };
+  const defaultZoomByTab = { ...(tabsOptions?.defaultZoomByTab ?? {}) };
+  let activeTabId = tabsOptions?.activeTabId ?? 1;
+
+  const tabsMock = tabsOptions
+    ? {
+        query: mock(async () => [{ id: activeTabId }]),
+        getZoom: mock(async (tabId?: number) => zoomByTab[tabId ?? activeTabId] ?? 1),
+        getZoomSettings: mock(async (tabId?: number) => ({
+          defaultZoomFactor: defaultZoomByTab[tabId ?? activeTabId] ?? 1,
+        })),
+        onZoomChange: {
+          addListener: mock((listener: ZoomChangeListener) => {
+            zoomChangeListeners.add(listener);
+          }),
+          removeListener: mock((listener: ZoomChangeListener) => {
+            zoomChangeListeners.delete(listener);
+          }),
+        },
+        onActivated: {
+          addListener: mock((listener: TabActivatedListener) => {
+            tabActivatedListeners.add(listener);
+          }),
+          removeListener: mock((listener: TabActivatedListener) => {
+            tabActivatedListeners.delete(listener);
+          }),
+        },
+      }
+    : undefined;
 
   const chromeMock = {
     storage: {
@@ -111,6 +165,7 @@ function setupChromeMock(initialState: SessionQueueState) {
         openOptionsPageCalls += 1;
       }),
     },
+    ...(tabsMock ? { tabs: tabsMock } : {}),
   };
 
   Object.defineProperty(globalThis, "chrome", {
@@ -128,15 +183,31 @@ function setupChromeMock(initialState: SessionQueueState) {
         });
       }
     },
+    emitZoomChange(tabId: number, newZoomFactor: number) {
+      const oldZoomFactor = zoomByTab[tabId] ?? 1;
+      zoomByTab[tabId] = newZoomFactor;
+      for (const listener of zoomChangeListeners) {
+        listener({ tabId, oldZoomFactor, newZoomFactor });
+      }
+    },
+    emitTabActivated(tabId: number) {
+      activeTabId = tabId;
+      for (const listener of tabActivatedListeners) {
+        listener({ tabId, windowId: 1 });
+      }
+    },
   };
 }
 
-async function renderSidePanel(initialState: SessionQueueState) {
+async function renderSidePanel(
+  initialState: SessionQueueState,
+  tabsOptions?: TabsMockOptions,
+) {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     configurable: true,
     value: true,
   });
-  const controls = setupChromeMock(initialState);
+  const controls = setupChromeMock(initialState, tabsOptions);
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -156,6 +227,9 @@ afterEach(async () => {
   container?.remove();
   container = undefined;
   storageListeners.clear();
+  zoomChangeListeners.clear();
+  tabActivatedListeners.clear();
+  document.documentElement.style.fontSize = "";
   sentMessages = [];
   openOptionsPageCalls = 0;
 
@@ -575,5 +649,158 @@ describe("SidePanelApp", () => {
     expect(
       container?.querySelector("[data-testid='background-queue-strip']"),
     ).toBeNull();
+  });
+
+  it("normalizes and clamps tab zoom relative to defaultZoomFactor in computeRelativeZoomPercent", () => {
+    expect(computeRelativeZoomPercent(1.25, 1.25)).toBe("100%");
+    expect(computeRelativeZoomPercent(1.5, 1.0)).toBe("150%");
+    expect(computeRelativeZoomPercent(1.5)).toBe("150%");
+    expect(computeRelativeZoomPercent(1.5, 0)).toBe("150%");
+    expect(computeRelativeZoomPercent(0.5, 1.0)).toBe("75%");
+    expect(computeRelativeZoomPercent(3.0, 1.0)).toBe("200%");
+  });
+
+  it("syncs documentElement fontSize with active tab zoom, updates on zoom/tab changes, and cleans up on unmount", async () => {
+    const controls = await renderSidePanel(
+      { jobs: [], activeJobId: null },
+      {
+        activeTabId: 10,
+        zoomByTab: { 10: 1.5, 20: 1.8 },
+        defaultZoomByTab: { 10: 1.0, 20: 1.2 },
+      },
+    );
+
+    expect(document.documentElement.style.fontSize).toBe("150%");
+
+    // Zoom change on a different tab should be ignored
+    await act(async () => {
+      controls.emitZoomChange(99, 2.0);
+    });
+    expect(document.documentElement.style.fontSize).toBe("150%");
+
+    // Zoom change on the active tab updates root fontSize
+    await act(async () => {
+      controls.emitZoomChange(10, 1.25);
+    });
+    expect(document.documentElement.style.fontSize).toBe("125%");
+
+    // Switching to another tab re-syncs relative zoom (1.8 / 1.2 = 1.5 -> 150%)
+    await act(async () => {
+      controls.emitTabActivated(20);
+    });
+    expect(document.documentElement.style.fontSize).toBe("150%");
+
+    // Unmount removes listeners and resets root fontSize
+    await act(async () => {
+      root?.unmount();
+    });
+    root = undefined;
+    expect(zoomChangeListeners.size).toBe(0);
+    expect(tabActivatedListeners.size).toBe(0);
+    expect(document.documentElement.style.fontSize).toBe("");
+  });
+
+  it("uses rem units for all inline fontSize declarations in Master and Detail views", async () => {
+    const v1 = makeVideo("v1", "Ready Video");
+    const readyJob = makeJob({
+      jobId: "ready-1",
+      video: v1,
+      stage: "ready",
+      enqueuedAt: 1000,
+      result: makeResult(v1, {
+        fallback: {
+          summarySource: "extractive",
+          verdictSource: "fallback",
+          reasons: ["Fallback reason"],
+        },
+      }),
+    });
+    const pendingJob = makeJob({
+      jobId: "pending-1",
+      video: makeVideo("v2", "Pending Video"),
+      stage: "fetching",
+      enqueuedAt: 2000,
+    });
+    const failedJob = makeJob({
+      jobId: "failed-1",
+      video: makeVideo("v3", "Failed Video"),
+      stage: "failed",
+      enqueuedAt: 3000,
+      error: "Captions unavailable",
+    });
+
+    await renderSidePanel({
+      activeJobId: "pending-1",
+      jobs: [readyJob, pendingJob, failedJob],
+    });
+
+    const assertAllInlineFontSizesUseRem = () => {
+      const elementsWithFontSize = Array.from(
+        container?.querySelectorAll("*") ?? [],
+      ).filter((el): el is HTMLElement => (el as HTMLElement).style.fontSize !== "");
+      expect(elementsWithFontSize.length).toBeGreaterThan(0);
+      for (const el of elementsWithFontSize) {
+        expect(el.style.fontSize.endsWith("rem")).toBe(true);
+        expect(el.style.fontSize.endsWith("px")).toBe(false);
+      }
+    };
+
+    // Master view
+    assertAllInlineFontSizesUseRem();
+
+    // Detail view
+    const card = container?.querySelector(
+      "[data-testid='job-item-ready-1']",
+    ) as HTMLElement | null;
+    await act(async () => {
+      card?.click();
+    });
+    expect(container?.querySelector("[data-testid='detail-view']")).not.toBeNull();
+    assertAllInlineFontSizesUseRem();
+  });
+
+  it("renders DetailView header and background-queue-strip inside a shared sticky wrapper without hardcoded top: 47", async () => {
+    const v1 = makeVideo("v1", "Ready Video");
+    const readyJob = makeJob({
+      jobId: "ready-1",
+      video: v1,
+      stage: "ready",
+      enqueuedAt: 1000,
+      result: makeResult(v1),
+    });
+    const pendingJob = makeJob({
+      jobId: "pending-1",
+      video: makeVideo("v2", "Pending Video"),
+      stage: "analyzing",
+      enqueuedAt: 2000,
+    });
+
+    await renderSidePanel({
+      activeJobId: "pending-1",
+      jobs: [readyJob, pendingJob],
+    });
+
+    const card = container?.querySelector(
+      "[data-testid='job-item-ready-1']",
+    ) as HTMLElement | null;
+    await act(async () => {
+      card?.click();
+    });
+
+    const detail = container?.querySelector("[data-testid='detail-view']");
+    const header = detail?.querySelector("header") as HTMLElement | null;
+    const strip = detail?.querySelector(
+      "[data-testid='background-queue-strip']",
+    ) as HTMLElement | null;
+
+    expect(header).not.toBeNull();
+    expect(strip).not.toBeNull();
+    expect(header?.parentElement).toBe(strip?.parentElement);
+
+    const stickyWrapper = header?.parentElement as HTMLElement | null;
+    expect(stickyWrapper?.style.position).toBe("sticky");
+    expect(stickyWrapper?.style.top).toMatch(/^0(px)?$/);
+    expect(strip?.style.position).not.toBe("sticky");
+    expect(strip?.style.top).not.toBe("47px");
   });
 });

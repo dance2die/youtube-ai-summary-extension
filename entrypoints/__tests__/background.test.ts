@@ -252,6 +252,13 @@ afterEach(() => {
 });
 
 describe("entrypoints/background.ts orchestration", () => {
+  it("formats context menu titles with the (&X) keyboard mnemonic", async () => {
+    const { formatContextMenuTitle } = await import("../background");
+    expect(formatContextMenuTitle("AI: Summary")).toBe("🤖 AI: Summary (&X)");
+    expect(formatContextMenuTitle("AI: Answer this")).toBe("🤖 AI: Answer this (&X)");
+    expect(formatContextMenuTitle("AI: Why watch?")).toBe("🤖 AI: Why watch? (&X)");
+  });
+
   it("configures openPanelOnActionClick on install & startup and creates 🤖 context menu idempotently", async () => {
     const env = createMockChrome();
     const { registerBackgroundListeners } = await import("../background");
@@ -265,15 +272,27 @@ describe("entrypoints/background.ts orchestration", () => {
     expect(env.panelBehaviorCalls.every((c) => c.openPanelOnActionClick === true)).toBe(true);
     expect(env.contextMenuCreateCalls).toHaveLength(1);
     expect(env.contextMenuCreateCalls[0]?.id).toBe("yt-ai-insight-context-item");
-    expect(env.contextMenuCreateCalls[0]?.title).toBe("🤖 AI: Summary");
+    expect(env.contextMenuCreateCalls[0]?.title).toBe("🤖 AI: Summary (&X)");
 
-    // UPDATE_CONTEXT_MENU prepends 🤖 to menuLabel
+    // UPDATE_CONTEXT_MENU formats menuLabel with 🤖 prefix and (&X) mnemonic
     await env.sendRuntimeMessage({
       type: "UPDATE_CONTEXT_MENU",
       video: makeVideo("v1", "Did it actually work?"),
     });
     expect(env.contextMenuUpdateCalls[0]?.id).toBe("yt-ai-insight-context-item");
-    expect(String(env.contextMenuUpdateCalls[0]?.props.title)).toStartWith("🤖 ");
+    expect(env.contextMenuUpdateCalls[0]?.props.title).toBe("🤖 AI: Answer this (&X)");
+
+    await env.sendRuntimeMessage({
+      type: "UPDATE_CONTEXT_MENU",
+      video: makeVideo("v2", "You need to see this before you buy"),
+    });
+    expect(env.contextMenuUpdateCalls[1]?.props.title).toBe("🤖 AI: Why watch? (&X)");
+
+    await env.sendRuntimeMessage({
+      type: "UPDATE_CONTEXT_MENU",
+      video: makeVideo("v3", "Regular TypeScript tutorial"),
+    });
+    expect(env.contextMenuUpdateCalls[2]?.props.title).toBe("🤖 AI: Summary (&X)");
   });
 
   it("enqueues videos sequentially (1-at-a-time), blocks duplicates, updates badge, and handles progress", async () => {

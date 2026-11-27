@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { DetailView } from "./DetailView";
 import { isPendingStage, MasterList } from "./MasterList";
 import { useSessionQueue } from "./useSessionQueue";
+import { useTabZoom } from "./useTabZoom";
 
 export function SidePanelApp() {
+  useTabZoom();
   const { queue, deleteJob, clearAll } = useSessionQueue();
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
 
@@ -73,7 +75,7 @@ export function SidePanelApp() {
             <h1
               style={{
                 margin: 0,
-                fontSize: 15,
+                fontSize: "0.9375rem",
                 fontWeight: 600,
                 color: "#A8C7FA",
               }}
@@ -92,7 +94,7 @@ export function SidePanelApp() {
                   border: "1px solid #444746",
                   borderRadius: 8,
                   padding: "4px 10px",
-                  fontSize: 12,
+                  fontSize: "0.75rem",
                   cursor: "pointer",
                 }}
               >
@@ -112,7 +114,7 @@ export function SidePanelApp() {
                   color: "#E3E3E3",
                   cursor: "pointer",
                   padding: "4px 8px",
-                  fontSize: 14,
+                  fontSize: "0.875rem",
                 }}
               >
                 ⚙️

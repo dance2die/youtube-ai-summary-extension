@@ -39,98 +39,100 @@ export function DetailView({
         minHeight: "100vh",
       }}
     >
-      <header
+      <div
         style={{
           position: "sticky",
           top: 0,
           zIndex: 20,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 8,
-          padding: "10px 12px",
-          backgroundColor: "#131314",
-          borderBottom: "1px solid #444746",
         }}
       >
-        <button
-          type="button"
-          data-testid="detail-back-button"
-          onClick={onBack}
+        <header
           style={{
-            background: "#282A2E",
-            color: "#E3E3E3",
-            border: "1px solid #444746",
-            borderRadius: 8,
-            padding: "5px 10px",
-            fontSize: 12,
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
-        >
-          ← Back
-        </button>
-
-        <button
-          type="button"
-          data-testid="open-options-button"
-          aria-label="Settings"
-          title="Settings"
-          onClick={onOpenOptions}
-          style={{
-            background: "transparent",
-            border: "1px solid #444746",
-            borderRadius: 8,
-            color: "#E3E3E3",
-            cursor: "pointer",
-            padding: "4px 8px",
-            fontSize: 14,
-          }}
-        >
-          ⚙️
-        </button>
-      </header>
-
-      {pendingJobs.length > 0 && activePendingJob && (
-        <button
-          type="button"
-          data-testid="background-queue-strip"
-          onClick={onBack}
-          style={{
-            position: "sticky",
-            top: 47,
-            zIndex: 15,
-            width: "100%",
-            textAlign: "left",
-            backgroundColor: "#1E2A4A",
-            color: "#D3E3FD",
-            border: "none",
-            borderBottom: "1px solid #444746",
-            padding: "8px 12px",
-            fontSize: 12,
-            cursor: "pointer",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
             gap: 8,
+            padding: "10px 12px",
+            backgroundColor: "#131314",
+            borderBottom: "1px solid #444746",
           }}
         >
-          <span
+          <button
+            type="button"
+            data-testid="detail-back-button"
+            onClick={onBack}
             style={{
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
+              background: "#282A2E",
+              color: "#E3E3E3",
+              border: "1px solid #444746",
+              borderRadius: 8,
+              padding: "5px 10px",
+              fontSize: "0.75rem",
+              fontWeight: 600,
+              cursor: "pointer",
             }}
           >
-            ⏳ {getStageLabel(activePendingJob.stage)} · {activePendingJob.video.title}
-          </span>
-          {queuedOnlyCount > 0 && (
-            <span style={{ flexShrink: 0, fontWeight: 600 }}>
-              +{queuedOnlyCount} queued
+            ← Back
+          </button>
+
+          <button
+            type="button"
+            data-testid="open-options-button"
+            aria-label="Settings"
+            title="Settings"
+            onClick={onOpenOptions}
+            style={{
+              background: "transparent",
+              border: "1px solid #444746",
+              borderRadius: 8,
+              color: "#E3E3E3",
+              cursor: "pointer",
+              padding: "4px 8px",
+              fontSize: "0.875rem",
+            }}
+          >
+            ⚙️
+          </button>
+        </header>
+
+        {pendingJobs.length > 0 && activePendingJob && (
+          <button
+            type="button"
+            data-testid="background-queue-strip"
+            onClick={onBack}
+            style={{
+              width: "100%",
+              textAlign: "left",
+              backgroundColor: "#1E2A4A",
+              color: "#D3E3FD",
+              border: "none",
+              borderBottom: "1px solid #444746",
+              padding: "8px 12px",
+              fontSize: "0.75rem",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+            }}
+          >
+            <span
+              style={{
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}
+            >
+              ⏳ {getStageLabel(activePendingJob.stage)} · {activePendingJob.video.title}
             </span>
-          )}
-        </button>
-      )}
+            {queuedOnlyCount > 0 && (
+              <span style={{ flexShrink: 0, fontWeight: 600 }}>
+                +{queuedOnlyCount} queued
+              </span>
+            )}
+          </button>
+        )}
+      </div>
 
       <main
         style={{
@@ -151,7 +153,7 @@ export function DetailView({
           <h1
             style={{
               margin: 0,
-              fontSize: 15,
+              fontSize: "0.9375rem",
               fontWeight: 600,
               lineHeight: 1.4,
               color: "#E3E3E3",
@@ -178,7 +180,7 @@ export function DetailView({
               rel="noopener noreferrer"
               style={{
                 color: "#A8C7FA",
-                fontSize: 12,
+                fontSize: "0.75rem",
                 fontWeight: 600,
                 textDecoration: "none",
               }}
@@ -196,7 +198,7 @@ export function DetailView({
               border: "1px solid #5C4B16",
               borderRadius: 10,
               padding: "10px 12px",
-              fontSize: 12,
+              fontSize: "0.75rem",
               color: "#FDE293",
             }}
           >
@@ -226,7 +228,7 @@ export function DetailView({
           >
             <div
               style={{
-                fontSize: 11,
+                fontSize: "0.6875rem",
                 fontWeight: 600,
                 textTransform: "uppercase",
                 letterSpacing: "0.04em",
@@ -239,7 +241,7 @@ export function DetailView({
             <p
               style={{
                 margin: 0,
-                fontSize: 13,
+                fontSize: "0.8125rem",
                 lineHeight: 1.55,
                 color: "#E3E3E3",
                 whiteSpace: "pre-wrap",
@@ -261,7 +263,7 @@ export function DetailView({
           >
             <div
               style={{
-                fontSize: 11,
+                fontSize: "0.6875rem",
                 fontWeight: 600,
                 textTransform: "uppercase",
                 letterSpacing: "0.04em",
@@ -289,7 +291,7 @@ export function DetailView({
                     display: "flex",
                     alignItems: "flex-start",
                     gap: 8,
-                    fontSize: 12,
+                    fontSize: "0.75rem",
                     lineHeight: 1.45,
                     color: "#E3E3E3",
                   }}
@@ -297,7 +299,7 @@ export function DetailView({
                   <span
                     style={{
                       fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-                      fontSize: 11,
+                      fontSize: "0.6875rem",
                       color: "#A8C7FA",
                       backgroundColor: "#282A2E",
                       padding: "1px 6px",

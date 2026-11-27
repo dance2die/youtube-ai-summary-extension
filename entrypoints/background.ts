@@ -62,13 +62,17 @@ async function setOpenPanelOnActionClick(): Promise<void> {
   }
 }
 
+export function formatContextMenuTitle(menuLabel: string): string {
+  return `🤖 ${menuLabel} (&X)`;
+}
+
 function createContextMenuIdempotently(): void {
   if (!chrome.contextMenus) return;
   const createItem = () => {
     chrome.contextMenus.create(
       {
         id: MENU_ID,
-        title: "🤖 AI: Summary",
+        title: formatContextMenuTitle("AI: Summary"),
         contexts: ["all"],
         documentUrlPatterns: ["*://*.youtube.com/*"],
       },
@@ -251,7 +255,9 @@ export function registerBackgroundListeners(options?: BackgroundOptions): void {
     if (message.type === "UPDATE_CONTEXT_MENU") {
       lastContextVideo = message.video;
       const { menuLabel } = classifyVideo(message.video.title, message.video.isShorts);
-      chrome.contextMenus.update(MENU_ID, { title: `🤖 ${menuLabel}` }).catch(() => {});
+      chrome.contextMenus
+        .update(MENU_ID, { title: formatContextMenuTitle(menuLabel) })
+        .catch(() => {});
       return;
     }
 
