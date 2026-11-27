@@ -220,16 +220,48 @@ export function registerBackgroundListeners(options?: BackgroundOptions): void {
     void scheduleNextJob();
   }
 
-  function resolveContextMenuVideo(info: chrome.contextMenus.OnClickData): VideoMetadata | null {
+  /**
+   * Asks the content script in the clicked tab/frame for the card's real metadata.
+   * Returns null if the page can't answer (e.g. orphaned content script after an
+   * extension reload) or answers for a different video.
+   */
+  async function requestVideoMetadataFromTab(
+    tab: chrome.tabs.Tab | undefined,
+    frameId: number | undefined,
+    videoId: string,
+  ): Promise<VideoMetadata | null> {
+    if (tab?.id === undefined || !chrome.tabs?.sendMessage) return null;
+    try {
+      const response = (await chrome.tabs.sendMessage(
+        tab.id,
+        { type: "GET_VIDEO_METADATA", videoId } satisfies ExtensionMessage,
+        frameId !== undefined ? { frameId } : undefined,
+      )) as { video?: VideoMetadata | null } | undefined;
+      const video = response?.video;
+      if (video?.videoId === videoId && video.title?.trim()) return video;
+    } catch {
+      // No receiver in the tab (content script missing or orphaned)
+    }
+    return null;
+  }
+
+  async function resolveContextMenuVideo(
+    info: chrome.contextMenus.OnClickData,
+    tab: chrome.tabs.Tab | undefined,
+  ): Promise<VideoMetadata | null> {
     if (info.linkUrl) {
       const parsed = extractVideoIdFromUrl(info.linkUrl);
       if (parsed) {
         if (lastContextVideo?.videoId === parsed.videoId) {
           return lastContextVideo;
         }
+        const fromPage = await requestVideoMetadataFromTab(tab, info.frameId, parsed.videoId);
+        if (fromPage) return fromPage;
+        // Title unknown: leave it empty (never use the URL). The offscreen
+        // pipeline fills it in from YouTube's player response.
         return {
           videoId: parsed.videoId,
-          title: info.linkUrl,
+          title: "",
           channelName: "",
           durationText: "",
           viewCountText: "",
@@ -301,24 +333,24 @@ export function registerBackgroundListeners(options?: BackgroundOptions): void {
 
   chrome.contextMenus?.onClicked.addListener((info, tab) => {
     if (info.menuItemId !== MENU_ID) return;
-    const video = resolveContextMenuVideo(info);
-    if (!video) return;
-
-    void enqueueWrite(async () => {
-      const result = await enqueueJob(video);
-      await syncBadge(result.state);
-      return result.status;
-    }).then((status) => {
-      void scheduleNextJob();
-      if (tab?.id !== undefined) {
-        chrome.tabs
-          .sendMessage(tab.id, {
-            type: "QUEUE_TOAST",
-            status,
-            title: video.title,
-          } satisfies ExtensionMessage)
-          .catch(() => {});
-      }
+    void resolveContextMenuVideo(info, tab).then((video) => {
+      if (!video) return;
+      return enqueueWrite(async () => {
+        const result = await enqueueJob(video);
+        await syncBadge(result.state);
+        return result.status;
+      }).then((status) => {
+        void scheduleNextJob();
+        if (tab?.id !== undefined) {
+          chrome.tabs
+            .sendMessage(tab.id, {
+              type: "QUEUE_TOAST",
+              status,
+              title: video.title,
+            } satisfies ExtensionMessage)
+            .catch(() => {});
+        }
+      });
     });
   });
 

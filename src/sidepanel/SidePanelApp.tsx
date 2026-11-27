@@ -24,6 +24,25 @@ export function SidePanelApp() {
     }
   }, [selectedJobId, selectedJob]);
 
+  // Alt+ArrowLeft (browser-style "back") returns from Detail to Master.
+  // Only listens while Detail is open, so Master view never intercepts it.
+  useEffect(() => {
+    if (!selectedJob) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const isAltLeftOnly =
+        event.key === "ArrowLeft" &&
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.shiftKey &&
+        !event.metaKey;
+      if (!isAltLeftOnly) return;
+      event.preventDefault();
+      setSelectedJobId(null);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [selectedJob]);
+
   const pendingJobs = useMemo(
     () =>
       queue.jobs

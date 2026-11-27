@@ -1,5 +1,6 @@
 import type { QueueJob } from "../shared/types";
 import {
+  getDisplayTitle,
   getStageLabel,
   hasFallback,
   VerdictBadge,
@@ -123,7 +124,7 @@ export function DetailView({
                 whiteSpace: "nowrap",
               }}
             >
-              ⏳ {getStageLabel(activePendingJob.stage)} · {activePendingJob.video.title}
+              ⏳ {getStageLabel(activePendingJob.stage)} · {getDisplayTitle(activePendingJob.video)}
             </span>
             {queuedOnlyCount > 0 && (
               <span style={{ flexShrink: 0, fontWeight: 600 }}>
@@ -137,6 +138,8 @@ export function DetailView({
       <main
         style={{
           padding: 12,
+          // Reserve room so the floating Back button never covers the last content
+          paddingBottom: 64,
           display: "flex",
           flexDirection: "column",
           gap: 12,
@@ -144,7 +147,7 @@ export function DetailView({
       >
         <VideoThumbnail
           videoId={job.video.videoId}
-          title={job.video.title}
+          title={getDisplayTitle(job.video)}
           width="100%"
           height={180}
         />
@@ -159,7 +162,7 @@ export function DetailView({
               color: "#E3E3E3",
             }}
           >
-            {job.video.title}
+            {getDisplayTitle(job.video)}
           </h1>
 
           <div
@@ -316,6 +319,32 @@ export function DetailView({
           </section>
         )}
       </main>
+
+      {/* Always-reachable Back control, pinned to the panel's bottom-left */}
+      <button
+        type="button"
+        data-testid="detail-floating-back-button"
+        aria-label="Back to list"
+        title="Back to list"
+        onClick={onBack}
+        style={{
+          position: "fixed",
+          left: 12,
+          bottom: 12,
+          zIndex: 30,
+          background: "#282A2E",
+          color: "#E3E3E3",
+          border: "1px solid #5E5E5E",
+          borderRadius: 999,
+          padding: "8px 14px",
+          fontSize: "0.8125rem",
+          fontWeight: 600,
+          cursor: "pointer",
+          boxShadow: "0 4px 12px rgba(0, 0, 0, 0.5)",
+        }}
+      >
+        ← Back
+      </button>
     </div>
   );
 }

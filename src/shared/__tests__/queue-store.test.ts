@@ -131,6 +131,28 @@ describe("queue-store (chrome.storage.session)", () => {
     expect(reQueued.state.jobs[1]?.error).toBeUndefined();
   });
 
+  it("fills an empty job title from the analysis result on completion, but never overwrites a known title", async () => {
+    installSessionStorageMock();
+
+    const untitled = await enqueueJob(makeVideo("vidA", ""));
+    await activateJob(untitled.job!.jobId);
+    const afterA = await completeJob(
+      untitled.job!.jobId,
+      makeResult(makeVideo("vidA", "Recovered Title")),
+      100,
+    );
+    expect(afterA.jobs.find((j) => j.video.videoId === "vidA")?.video.title).toBe("Recovered Title");
+
+    const titled = await enqueueJob(makeVideo("vidB", "Page Title"));
+    await activateJob(titled.job!.jobId);
+    const afterB = await completeJob(
+      titled.job!.jobId,
+      makeResult(makeVideo("vidB", "Player Title")),
+      100,
+    );
+    expect(afterB.jobs.find((j) => j.video.videoId === "vidB")?.video.title).toBe("Page Title");
+  });
+
   it("guards markJobStage, completeJob, and failJob against stale jobIds", async () => {
     installSessionStorageMock();
 

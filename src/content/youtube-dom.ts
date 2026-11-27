@@ -22,6 +22,28 @@ export function setCachedVideoTarget(meta: VideoMetadata): void {
   cachedVideoMetadata = meta;
 }
 
+const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Finds metadata for a specific video: the hover/right-click cache first,
+ * otherwise any card on the page linking to that video ID.
+ */
+export function findVideoMetadataById(videoId: string): VideoMetadata | null {
+  if (!VIDEO_ID_PATTERN.test(videoId)) return null;
+  if (cachedVideoMetadata?.videoId === videoId) return cachedVideoMetadata;
+
+  const anchors = document.querySelectorAll(
+    `a[href*="v=${videoId}"], a[href*="/shorts/${videoId}"]`,
+  );
+  for (const anchor of Array.from(anchors)) {
+    const href = anchor.getAttribute("href") ?? "";
+    if (extractVideoIdFromUrl(href)?.videoId !== videoId) continue;
+    const extracted = extractVideoMetadataFromElement(anchor);
+    if (extracted?.metadata.videoId === videoId) return extracted.metadata;
+  }
+  return null;
+}
+
 /**
  * Extracts VideoMetadata from a YouTube card element (or any descendant inside it).
  */

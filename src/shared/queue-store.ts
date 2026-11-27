@@ -176,6 +176,10 @@ export async function completeJob(
       job.jobId === jobId
         ? {
             ...job,
+            // Fill an unknown title from the analysis; never overwrite a known one
+            video: job.video.title.trim()
+              ? job.video
+              : { ...job.video, title: result.video.title },
             stage: "ready",
             completedAt: Date.now(),
             result,

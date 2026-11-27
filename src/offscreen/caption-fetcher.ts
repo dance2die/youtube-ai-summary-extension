@@ -15,6 +15,8 @@ interface Json3Event {
 export interface YouTubeVideoData {
   segments: TranscriptSegment[] | null;
   chapters: TimestampBullet[];
+  /** Video title from the player response, when available. */
+  title?: string;
 }
 
 /**
@@ -62,6 +64,7 @@ export async function fetchYouTubeVideoData(
 ): Promise<YouTubeVideoData> {
   let chapters: TimestampBullet[] = [];
   let segments: TranscriptSegment[] | null = null;
+  let title: string | undefined;
 
   // Strategy 1: Innertube Android client /youtubei/v1/player (returns clean shortDescription + captionTracks)
   try {
@@ -81,9 +84,10 @@ export async function fetchYouTubeVideoData(
     });
     if (res.ok) {
       const json = (await res.json()) as {
-        videoDetails?: { shortDescription?: string };
+        videoDetails?: { shortDescription?: string; title?: string };
         captions?: { playerCaptionsTracklistRenderer?: { captionTracks?: CaptionTrack[] } };
       };
+      title = json.videoDetails?.title?.trim() || undefined;
       if (json.videoDetails?.shortDescription) {
         chapters = parseChaptersFromDescription(json.videoDetails.shortDescription);
       }
@@ -110,7 +114,7 @@ export async function fetchYouTubeVideoData(
     }
   }
 
-  return { segments, chapters };
+  return { segments, chapters, title };
 }
 
 export async function fetchYouTubeCaptions(

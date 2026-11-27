@@ -18,15 +18,31 @@ import { scoreWithJev } from "./jev-scorer";
  * Tier 1 Captions & Chapters -> Desert Ant Gist & Extractive -> Optional Built-in AI -> open-jev Verdict.
  */
 export async function analyzeVideoPipeline(
-  video: VideoMetadata,
+  inputVideo: VideoMetadata,
   settings: ExtensionSettings,
   onProgress?: (stage: "fetching" | "analyzing") => void,
 ): Promise<AnalysisResult> {
-  const { intent, outputLang } = classifyVideo(video.title, video.isShorts);
+  const hadTitle = inputVideo.title.trim().length > 0;
+  let video = inputVideo;
+  let { intent, outputLang } = classifyVideo(video.title, video.isShorts);
 
   // 1. Tier 1: Fetch captions & chapters in offscreen worker
   onProgress?.("fetching");
-  const data = await fetchYouTubeVideoData(video.videoId, outputLang);
+  let data = await fetchYouTubeVideoData(video.videoId, outputLang);
+
+  // Title unknown (e.g. right-click where the page couldn't supply metadata):
+  // recover it from the player response so classification and prompts use the real title.
+  if (!hadTitle && data.title) {
+    video = { ...video, title: data.title };
+    const reclassified = classifyVideo(video.title, video.isShorts);
+    intent = reclassified.intent;
+    if (reclassified.outputLang !== outputLang) {
+      // Captions were picked for the wrong language; fetch again for the real one.
+      outputLang = reclassified.outputLang;
+      data = await fetchYouTubeVideoData(video.videoId, outputLang);
+    }
+  }
+
   const segments = data.segments ?? [];
   const chapters = data.chapters ?? [];
 

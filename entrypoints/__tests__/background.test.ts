@@ -65,7 +65,8 @@ interface MockChromeEnv {
   panelBehaviorCalls: Array<{ openPanelOnActionClick: boolean }>;
   contextMenuCreateCalls: Array<Record<string, unknown>>;
   contextMenuUpdateCalls: Array<{ id: string; props: Record<string, unknown> }>;
-  tabMessages: Array<{ tabId: number; message: ExtensionMessage }>;
+  tabMessages: Array<{ tabId: number; message: ExtensionMessage; options?: { frameId?: number } }>;
+  tabMessageResponder: (message: ExtensionMessage) => Promise<unknown>;
   offscreenCreateCalls: number;
   offscreenCloseCalls: number;
   runOffscreenHandler: (msg: Extract<ExtensionMessage, { type: "RUN_OFFSCREEN_ANALYSIS" }>) => Promise<ExtensionMessage>;
@@ -95,7 +96,7 @@ function createMockChrome(initialSession?: SessionQueueState, initialSettings?: 
   const panelBehaviorCalls: Array<{ openPanelOnActionClick: boolean }> = [];
   const contextMenuCreateCalls: Array<Record<string, unknown>> = [];
   const contextMenuUpdateCalls: Array<{ id: string; props: Record<string, unknown> }> = [];
-  const tabMessages: Array<{ tabId: number; message: ExtensionMessage }> = [];
+  const tabMessages: Array<{ tabId: number; message: ExtensionMessage; options?: { frameId?: number } }> = [];
 
   const env: MockChromeEnv = {
     sessionStore,
@@ -105,6 +106,7 @@ function createMockChrome(initialSession?: SessionQueueState, initialSettings?: 
     contextMenuCreateCalls,
     contextMenuUpdateCalls,
     tabMessages,
+    tabMessageResponder: async () => undefined,
     offscreenCreateCalls: 0,
     offscreenCloseCalls: 0,
     runOffscreenHandler: async (msg) => ({
@@ -187,9 +189,11 @@ function createMockChrome(initialSession?: SessionQueueState, initialSettings?: 
       }),
     },
     tabs: {
-      sendMessage: mock(async (tabId: number, message: ExtensionMessage) => {
-        tabMessages.push({ tabId, message });
-      }),
+      sendMessage: mock(async (tabId: number, message: ExtensionMessage, options?: { frameId?: number }) =>
+        {
+          tabMessages.push({ tabId, message, options });
+          return env.tabMessageResponder(message);
+        }),
     },
     storage: {
       session: {
@@ -381,6 +385,7 @@ describe("entrypoints/background.ts orchestration", () => {
     const env = createMockChrome();
     const { registerBackgroundListeners } = await import("../background");
     registerBackgroundListeners();
+    const toasts = () => env.tabMessages.filter((m) => m.message.type === "QUEUE_TOAST");
 
     // Non-video right-click with no lastContextVideo -> silent no-op
     env.clickContextMenu(
@@ -390,23 +395,76 @@ describe("entrypoints/background.ts orchestration", () => {
     await flushMicrotasks();
     expect(env.tabMessages).toHaveLength(0);
 
-    // Valid video linkUrl fallback without prior UPDATE_CONTEXT_MENU
+    // Valid video linkUrl fallback without prior UPDATE_CONTEXT_MENU and no page answer
     env.clickContextMenu(
       { menuItemId: "yt-ai-insight-context-item", linkUrl: "https://www.youtube.com/shorts/short42" },
       { id: 7 },
     );
     await flushMicrotasks(15);
 
-    expect(env.tabMessages).toHaveLength(1);
-    expect(env.tabMessages[0]?.tabId).toBe(7);
-    expect(env.tabMessages[0]?.message).toEqual({
+    expect(toasts()).toHaveLength(1);
+    expect(toasts()[0]?.tabId).toBe(7);
+    // The URL must never be used as a title; unknown title stays empty
+    expect(toasts()[0]?.message).toEqual({
       type: "QUEUE_TOAST",
       status: "queued",
-      title: "https://www.youtube.com/shorts/short42",
+      title: "",
     });
     const state = env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState;
     expect(state.jobs[0]?.video.videoId).toBe("short42");
     expect(state.jobs[0]?.video.isShorts).toBe(true);
+    expect(state.jobs[0]?.video.title).toBe("");
+  });
+
+  it("asks the clicked tab/frame for the real video metadata when lastContextVideo is missing", async () => {
+    const env = createMockChrome();
+    const pageVideo = makeVideo("abc123", "Real Page Title");
+    env.tabMessageResponder = async (message) =>
+      message.type === "GET_VIDEO_METADATA" && message.videoId === "abc123"
+        ? { video: pageVideo }
+        : undefined;
+
+    const { registerBackgroundListeners } = await import("../background");
+    registerBackgroundListeners();
+
+    env.clickContextMenu(
+      {
+        menuItemId: "yt-ai-insight-context-item",
+        linkUrl: "https://www.youtube.com/watch?v=abc123&pp=ugUEEgJlbg%3D%3D",
+        frameId: 0,
+      },
+      { id: 9 },
+    );
+    await flushMicrotasks(15);
+
+    const request = env.tabMessages.find((m) => m.message.type === "GET_VIDEO_METADATA");
+    expect(request?.tabId).toBe(9);
+    expect(request?.message).toEqual({ type: "GET_VIDEO_METADATA", videoId: "abc123" });
+    expect(request?.options).toEqual({ frameId: 0 });
+
+    const state = env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState;
+    expect(state.jobs[0]?.video.title).toBe("Real Page Title");
+    expect(
+      env.tabMessages.find((m) => m.message.type === "QUEUE_TOAST")?.message,
+    ).toEqual({ type: "QUEUE_TOAST", status: "queued", title: "Real Page Title" });
+  });
+
+  it("ignores page metadata for a different video and falls back to an empty title", async () => {
+    const env = createMockChrome();
+    env.tabMessageResponder = async () => ({ video: makeVideo("someOtherId", "Wrong Title") });
+
+    const { registerBackgroundListeners } = await import("../background");
+    registerBackgroundListeners();
+
+    env.clickContextMenu(
+      { menuItemId: "yt-ai-insight-context-item", linkUrl: "https://www.youtube.com/watch?v=abc123" },
+      { id: 9 },
+    );
+    await flushMicrotasks(15);
+
+    const state = env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState;
+    expect(state.jobs[0]?.video.videoId).toBe("abc123");
+    expect(state.jobs[0]?.video.title).toBe("");
   });
 
   it("reconciles orphaned activeJobId on startup and resumes remaining queued jobs", async () => {

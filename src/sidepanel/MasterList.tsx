@@ -4,6 +4,7 @@ import type {
   JobStage,
   QueueJob,
   VerdictType,
+  VideoMetadata,
 } from "../shared/types";
 import { getThumbnailUrl } from "../shared/youtube-url";
 
@@ -33,6 +34,11 @@ export function hasFallback(result: AnalysisResult | undefined): boolean {
     result.fallback.verdictSource === "fallback" ||
     result.fallback.summarySource === "extractive"
   );
+}
+
+/** Title to render; a neutral placeholder while the real title is still unknown. */
+export function getDisplayTitle(video: Pick<VideoMetadata, "title">): string {
+  return video.title.trim() || "YouTube video";
 }
 
 const VERDICT_STYLES: Record<VerdictType, { bg: string; fg: string }> = {
@@ -197,7 +203,7 @@ export function MasterList({
                   WebkitBoxOrient: "vertical",
                 }}
               >
-                {job.video.title}
+                {getDisplayTitle(job.video)}
               </div>
               <div
                 style={{
@@ -236,7 +242,7 @@ export function MasterList({
           >
             <VideoThumbnail
               videoId={job.video.videoId}
-              title={job.video.title}
+              title={getDisplayTitle(job.video)}
               width={96}
               height={54}
             />
@@ -263,13 +269,13 @@ export function MasterList({
                     WebkitBoxOrient: "vertical",
                   }}
                 >
-                  {job.video.title}
+                  {getDisplayTitle(job.video)}
                 </div>
 
                 <button
                   type="button"
                   data-testid={`delete-job-${job.jobId}`}
-                  aria-label={`Delete ${job.video.title}`}
+                  aria-label={`Delete ${getDisplayTitle(job.video)}`}
                   title="Delete"
                   onClick={(e) => {
                     e.stopPropagation();

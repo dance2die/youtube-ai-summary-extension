@@ -520,6 +520,139 @@ describe("SidePanelApp", () => {
     expect(container?.textContent).toContain("AI Summaries");
   });
 
+  it("shows a 'YouTube video' placeholder instead of a blank row when the title is unknown", async () => {
+    await renderSidePanel({
+      activeJobId: null,
+      jobs: [
+        makeJob({
+          jobId: "queued-untitled",
+          video: makeVideo("untitled1", ""),
+          stage: "queued",
+          enqueuedAt: 1000,
+        }),
+      ],
+    });
+    const card = container?.querySelector("[data-testid='job-item-queued-untitled']");
+    expect(card?.textContent).toContain("YouTube video");
+  });
+
+  it("returns from Detail to Master on Alt+ArrowLeft only (ignores plain/modified ArrowLeft)", async () => {
+    const v1 = makeVideo("v1", "Keyboard Back Video");
+    await renderSidePanel({
+      activeJobId: null,
+      jobs: [
+        makeJob({
+          jobId: "ready-1",
+          video: v1,
+          stage: "ready",
+          enqueuedAt: 1000,
+          completedAt: 1500,
+          result: makeResult(v1),
+        }),
+      ],
+    });
+
+    const pressKey = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", {
+        key: "ArrowLeft",
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      document.dispatchEvent(event);
+      return event;
+    };
+    const isDetailOpen = () =>
+      container?.querySelector("[data-testid='detail-view']") !== null;
+
+    const card = container?.querySelector(
+      "[data-testid='job-item-ready-1']",
+    ) as HTMLElement | null;
+    await act(async () => {
+      card?.click();
+    });
+    expect(isDetailOpen()).toBe(true);
+
+    // Plain ArrowLeft and other modifier combos do nothing
+    for (const init of [
+      {},
+      { altKey: true, shiftKey: true },
+      { altKey: true, ctrlKey: true },
+      { altKey: true, metaKey: true },
+    ]) {
+      await act(async () => {
+        pressKey(init);
+      });
+      expect(isDetailOpen()).toBe(true);
+    }
+
+    // Alt+ArrowLeft goes back and prevents the default browser action
+    let altLeft: KeyboardEvent | undefined;
+    await act(async () => {
+      altLeft = pressKey({ altKey: true });
+    });
+    expect(isDetailOpen()).toBe(false);
+    expect(altLeft?.defaultPrevented).toBe(true);
+
+    // On Master view, Alt+ArrowLeft is not intercepted
+    let masterAltLeft: KeyboardEvent | undefined;
+    await act(async () => {
+      masterAltLeft = pressKey({ altKey: true });
+    });
+    expect(masterAltLeft?.defaultPrevented).toBe(false);
+    expect(container?.querySelector("[data-testid='job-item-ready-1']")).not.toBeNull();
+  });
+
+  it("shows a floating bottom-left Back button in Detail that returns to Master and does not cover the last content", async () => {
+    const v1 = makeVideo("v1", "Floating Back Video");
+    await renderSidePanel({
+      activeJobId: null,
+      jobs: [
+        makeJob({
+          jobId: "ready-1",
+          video: v1,
+          stage: "ready",
+          enqueuedAt: 1000,
+          completedAt: 1500,
+          result: makeResult(v1),
+        }),
+      ],
+    });
+
+    // Not present on Master
+    expect(
+      container?.querySelector("[data-testid='detail-floating-back-button']"),
+    ).toBeNull();
+
+    const card = container?.querySelector(
+      "[data-testid='job-item-ready-1']",
+    ) as HTMLElement | null;
+    await act(async () => {
+      card?.click();
+    });
+
+    const floating = container?.querySelector(
+      "[data-testid='detail-floating-back-button']",
+    ) as HTMLButtonElement | null;
+    expect(floating).not.toBeNull();
+    expect(floating?.getAttribute("aria-label")).toBe("Back to list");
+    expect(floating?.style.position).toBe("fixed");
+    expect(floating?.style.bottom).not.toBe("");
+    expect(floating?.style.left).not.toBe("");
+
+    // Main content reserves space at the bottom so the button never hides the last line
+    const main = container?.querySelector(
+      "[data-testid='detail-view'] main",
+    ) as HTMLElement | null;
+    expect(main?.style.paddingBottom).not.toBe("");
+
+    await act(async () => {
+      floating?.click();
+    });
+    expect(container?.querySelector("[data-testid='detail-view']")).toBeNull();
+    expect(container?.querySelector("[data-testid='job-item-ready-1']")).not.toBeNull();
+  });
+
   it("renders Detail view elements: background-queue strip only when active/queued, non-clickable thumbnail with onError placeholder, Open on YouTube link, verdict badge without bait score, fallback notice banner, directAnswer, and read-only timeline", async () => {
     const v1 = makeVideo("abc123", "Deep Dive Into Local AI");
     const readyJob = makeJob({

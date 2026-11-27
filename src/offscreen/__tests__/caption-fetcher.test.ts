@@ -62,4 +62,20 @@ describe("fetchYouTubeVideoData caption resilience", () => {
     expect(timedTextCalls[0]?.credentials).toBe("include");
     expect(timedTextCalls[1]?.credentials).toBe("include");
   });
+
+  it("returns the video title from the player response videoDetails", async () => {
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/youtubei/v1/player")) {
+        return new Response(
+          JSON.stringify({ videoDetails: { title: "  Every mouse company will copy this.  " } }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("", { status: 404 });
+    }) as typeof fetch;
+
+    const result = await fetchYouTubeVideoData("Hxo4ya19N3o", "en");
+    expect(result.title).toBe("Every mouse company will copy this.");
+  });
 });

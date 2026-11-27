@@ -2,6 +2,7 @@ import { observeYouTubeThreeDotMenu } from "../src/content/menu-injector";
 import { showQueueToast } from "../src/content/toast";
 import {
   extractVideoMetadataFromElement,
+  findVideoMetadataById,
   getCachedVideoMetadata,
   setCachedVideoTarget,
 } from "../src/content/youtube-dom";
@@ -95,9 +96,15 @@ export default defineContentScript({
     observeYouTubeThreeDotMenu(getCachedVideoMetadata, enqueueVideo);
 
     // 3. Receive toast notifications from Background (e.g. after right-click context menu enqueue)
-    chrome.runtime.onMessage.addListener((message: ExtensionMessage) => {
+    //    and answer metadata lookups for the right-clicked video.
+    chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
       if (message.type === "QUEUE_TOAST") {
         showQueueToast(message.status, message.title);
+        return;
+      }
+      if (message.type === "GET_VIDEO_METADATA") {
+        sendResponse({ video: findVideoMetadataById(message.videoId) });
+        return;
       }
     });
   },

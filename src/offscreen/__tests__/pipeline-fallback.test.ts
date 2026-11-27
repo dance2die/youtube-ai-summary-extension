@@ -29,7 +29,7 @@ mock.module("open-jev", () => ({
 let mockFetchVideoDataImpl: (
   videoId: string,
   preferredLang: "ko" | "en",
-) => Promise<{ segments: TranscriptSegment[] | null; chapters: TimestampBullet[] }> =
+) => Promise<{ segments: TranscriptSegment[] | null; chapters: TimestampBullet[]; title?: string }> =
   async () => ({
     segments: [{ startSeconds: 5, endSeconds: 15, text: "The experiment actually worked." }],
     chapters: [],
@@ -239,6 +239,68 @@ describe("scoreWithJev", () => {
 });
 
 describe("analyzeVideoPipeline", () => {
+  it("fills a missing title from the player response and classifies/prompts with it", async () => {
+    const fetchLangs: string[] = [];
+    const titlesSeen: string[] = [];
+    mockFetchVideoDataImpl = async (_videoId, lang) => {
+      fetchLangs.push(lang);
+      return {
+        segments: [{ startSeconds: 5, endSeconds: 15, text: "It worked." }],
+        chapters: [],
+        title: "Did the experiment actually work?",
+      };
+    };
+    mockClassifyTopicImpl = async (title) => {
+      titlesSeen.push(title);
+      return "Tech";
+    };
+
+    const result = await analyzeVideoPipeline(
+      { ...SAMPLE_VIDEO, title: "" },
+      { useBuiltInAI: false, maxSavedSummaries: 20 },
+    );
+
+    expect(result.video.title).toBe("Did the experiment actually work?");
+    expect(result.intent).toBe("answer");
+    expect(result.outputLang).toBe("en");
+    expect(titlesSeen).toEqual(["Did the experiment actually work?"]);
+    // English title: no second fetch needed
+    expect(fetchLangs).toEqual(["en"]);
+  });
+
+  it("re-fetches captions in Korean when a recovered title turns out to be Korean", async () => {
+    const fetchLangs: string[] = [];
+    mockFetchVideoDataImpl = async (_videoId, lang) => {
+      fetchLangs.push(lang);
+      return {
+        segments: [{ startSeconds: 5, endSeconds: 15, text: lang === "ko" ? "한국어 자막" : "English captions" }],
+        chapters: [],
+        title: "일본은 경로까지 공개하는데 왜 우리는 공개 못합니까?",
+      };
+    };
+
+    const result = await analyzeVideoPipeline(
+      { ...SAMPLE_VIDEO, title: "" },
+      { useBuiltInAI: false, maxSavedSummaries: 20 },
+    );
+
+    expect(fetchLangs).toEqual(["en", "ko"]);
+    expect(result.outputLang).toBe("ko");
+    expect(result.video.title).toBe("일본은 경로까지 공개하는데 왜 우리는 공개 못합니까?");
+  });
+
+  it("keeps the page-provided title even if the player response has a different one", async () => {
+    mockFetchVideoDataImpl = async () => ({
+      segments: [{ startSeconds: 5, endSeconds: 15, text: "It worked." }],
+      chapters: [],
+      title: "Player Title",
+    });
+    const result = await analyzeVideoPipeline(SAMPLE_VIDEO, {
+      useBuiltInAI: false,
+      maxSavedSummaries: 20,
+    });
+    expect(result.video.title).toBe(SAMPLE_VIDEO.title);
+  });
   it("emits onProgress('fetching') before fetchYouTubeVideoData and onProgress('analyzing') before Desert Ant / AI / open-jev", async () => {
     g.LanguageModel = {
       availability: async () => "available",

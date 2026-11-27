@@ -76,6 +76,7 @@ export type ExtensionMessage =
   | { type: "UPDATE_CONTEXT_MENU"; video: VideoMetadata }
   | { type: "ENQUEUE_VIDEO"; video: VideoMetadata }
   | { type: "QUEUE_TOAST"; status: EnqueueStatus; title: string }
+  | { type: "GET_VIDEO_METADATA"; videoId: string }
   | { type: "DELETE_JOB"; jobId: string }
   | { type: "CLEAR_SESSION_QUEUE" }
   | { type: "RESET_SESSION_QUEUE" }

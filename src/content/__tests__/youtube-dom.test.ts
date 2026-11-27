@@ -2,6 +2,7 @@ import { describe, expect, it, mock } from "bun:test";
 import {
   extractVideoIdFromUrl,
   extractVideoMetadataFromElement,
+  findVideoMetadataById,
   getCachedVideoMetadata,
   setCachedVideoTarget,
 } from "../youtube-dom";
@@ -95,5 +96,35 @@ describe("YouTube DOM Extraction & 3-Dot Menu Injection (REQ-1.1, REQ-1.5, REQ-5
 
     setCachedVideoTarget(meta);
     expect(getCachedVideoMetadata()).toEqual(meta);
+  });
+
+  it("findVideoMetadataById returns cached metadata, else extracts from the matching card, else null", () => {
+    const cached = {
+      videoId: "cached01",
+      title: "Cached Title",
+      channelName: "C",
+      durationText: "",
+      viewCountText: "",
+      videoUrl: "https://www.youtube.com/watch?v=cached01",
+      isShorts: false,
+    };
+    setCachedVideoTarget(cached);
+
+    document.body.innerHTML = `
+      <ytd-rich-item-renderer>
+        <a id="video-title-link" href="/watch?v=other999" title="Other Video"><span id="video-title">Other Video</span></a>
+      </ytd-rich-item-renderer>
+      <ytd-rich-item-renderer>
+        <a id="thumbnail" href="/watch?v=target42&amp;pp=ugUEEgJlbg%3D%3D"></a>
+        <a id="video-title-link" href="/watch?v=target42&amp;pp=ugUEEgJlbg%3D%3D" title="Target Video Title"><span id="video-title">Target Video Title</span></a>
+      </ytd-rich-item-renderer>
+    `;
+
+    expect(findVideoMetadataById("cached01")).toEqual(cached);
+    expect(findVideoMetadataById("target42")?.title).toBe("Target Video Title");
+    expect(findVideoMetadataById("target42")?.videoId).toBe("target42");
+    expect(findVideoMetadataById("missing0")).toBeNull();
+    // Rejects malformed ids instead of building an unsafe selector
+    expect(findVideoMetadataById("bad\"]id")).toBeNull();
   });
 });
