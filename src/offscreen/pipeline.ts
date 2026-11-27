@@ -92,10 +92,8 @@ export async function analyzeVideoPipeline(
     outputLang,
     topicTag,
     verdict,
-    baitScore: 0,
     directAnswer,
     keyMoments: extracted.keyMoments,
-    usedBuiltInAI: fallback.summarySource === "builtin-ai",
     fallback,
     transcriptSource,
   };

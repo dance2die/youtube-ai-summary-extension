@@ -270,8 +270,8 @@ describe("analyzeVideoPipeline", () => {
       verdictSource: "open-jev",
       reasons: [],
     });
-    expect(result.usedBuiltInAI).toBe(true);
-    expect(result.baitScore).toBe(0);
+    expect("usedBuiltInAI" in result).toBe(false);
+    expect("baitScore" in result).toBe(false);
     expect(result.directAnswer).toBe("Yes, it worked.");
   });
 
@@ -286,7 +286,8 @@ describe("analyzeVideoPipeline", () => {
       verdictSource: "open-jev",
       reasons: ["Built-in AI disabled in settings"],
     });
-    expect(result.usedBuiltInAI).toBe(false);
+    expect("usedBuiltInAI" in result).toBe(false);
+    expect("baitScore" in result).toBe(false);
     expect(result.directAnswer).toBe("Extractive answer from captions.");
   });
 
@@ -298,7 +299,7 @@ describe("analyzeVideoPipeline", () => {
       verdictSource: "open-jev",
       reasons: ["Browser Prompt API unavailable"],
     });
-    expect(unavailableRes.usedBuiltInAI).toBe(false);
+    expect("usedBuiltInAI" in unavailableRes).toBe(false);
 
     // Downloadable
     g.LanguageModel = {
@@ -310,7 +311,7 @@ describe("analyzeVideoPipeline", () => {
       verdictSource: "open-jev",
       reasons: ["Browser model download required"],
     });
-    expect(downloadableRes.usedBuiltInAI).toBe(false);
+    expect("usedBuiltInAI" in downloadableRes).toBe(false);
   });
 
   it("records metadata-fallback reason when captions are missing", async () => {
@@ -427,7 +428,7 @@ describe("entrypoints/offscreen/main.ts message handler", () => {
     }
   });
 
-  it("responds with ANALYSIS_ERROR containing jobId and video when pipeline throws", async () => {
+  it("responds with ANALYSIS_ERROR containing jobId when pipeline throws", async () => {
     const listener = await loadOffscreenListener();
     g.chrome = {
       runtime: {
@@ -464,7 +465,6 @@ describe("entrypoints/offscreen/main.ts message handler", () => {
     expect(response).toEqual({
       type: "ANALYSIS_ERROR",
       jobId: "job-99",
-      video: SAMPLE_VIDEO,
       error: "Network offline",
     });
   });

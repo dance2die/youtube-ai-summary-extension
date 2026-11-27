@@ -3,7 +3,14 @@ import {
   checkBuiltInAIAvailability,
   type BuiltInAIStatus,
 } from "../offscreen/builtin-ai";
-import { DEFAULT_SETTINGS, getSettings, saveSettings } from "../shared/storage";
+import {
+  DEFAULT_SETTINGS,
+  MAX_SAVED_SUMMARIES_LIMIT,
+  MIN_SAVED_SUMMARIES_LIMIT,
+  clampMaxSavedSummaries,
+  getSettings,
+  saveSettings,
+} from "../shared/storage";
 
 const CHROME_FLAGS = ["chrome://flags/#prompt-api"];
 
@@ -11,20 +18,38 @@ const EDGE_FLAGS = ["edge://flags/#edge-prompt-api"];
 
 export function SettingsPanel() {
   const [useBuiltInAI, setUseBuiltInAI] = useState(DEFAULT_SETTINGS.useBuiltInAI);
+  const [maxSavedSummaries, setMaxSavedSummaries] = useState(
+    DEFAULT_SETTINGS.maxSavedSummaries,
+  );
   const [aiStatus, setAiStatus] = useState<BuiltInAIStatus | "checking">("checking");
   const [copiedFlag, setCopiedFlag] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState(false);
 
   useEffect(() => {
-    void getSettings().then((s) => setUseBuiltInAI(s.useBuiltInAI));
+    void getSettings().then((s) => {
+      setUseBuiltInAI(s.useBuiltInAI);
+      setMaxSavedSummaries(s.maxSavedSummaries);
+    });
     void checkBuiltInAIAvailability().then(setAiStatus);
   }, []);
+
+  function flashSavedToast() {
+    setSavedToast(true);
+    setTimeout(() => setSavedToast(false), 1500);
+  }
 
   async function handleToggle(checked: boolean) {
     setUseBuiltInAI(checked);
     await saveSettings({ useBuiltInAI: checked });
-    setSavedToast(true);
-    setTimeout(() => setSavedToast(false), 1500);
+    flashSavedToast();
+  }
+
+  async function handleMaxSavedSummariesChange(rawValue: string) {
+    const parsed = Number(rawValue);
+    const clamped = clampMaxSavedSummaries(parsed);
+    setMaxSavedSummaries(clamped);
+    await saveSettings({ maxSavedSummaries: clamped });
+    flashSavedToast();
   }
 
   async function copyFlag(flagUrl: string) {
@@ -105,6 +130,50 @@ export function SettingsPanel() {
             </div>
           </div>
         </label>
+
+        <div
+          style={{
+            marginTop: 12,
+            padding: 12,
+            backgroundColor: "#282A2E",
+            borderRadius: 12,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+          }}
+        >
+          <div>
+            <label
+              htmlFor="max-saved-summaries-input"
+              style={{ fontSize: 14, fontWeight: 600, display: "block" }}
+            >
+              Max saved summaries per session
+            </label>
+            <div style={{ fontSize: 12, color: "#C4C7C5", marginTop: 4 }}>
+              Retains up to {MAX_SAVED_SUMMARIES_LIMIT} completed or failed items in the Side Panel ({MIN_SAVED_SUMMARIES_LIMIT}–{MAX_SAVED_SUMMARIES_LIMIT}, default {DEFAULT_SETTINGS.maxSavedSummaries}). Oldest items are evicted first.
+            </div>
+          </div>
+          <input
+            id="max-saved-summaries-input"
+            type="number"
+            min={MIN_SAVED_SUMMARIES_LIMIT}
+            max={MAX_SAVED_SUMMARIES_LIMIT}
+            value={maxSavedSummaries}
+            onChange={(e) => void handleMaxSavedSummariesChange(e.target.value)}
+            style={{
+              width: 76,
+              padding: "6px 8px",
+              borderRadius: 8,
+              border: "1px solid #444746",
+              backgroundColor: "#1E1F22",
+              color: "#E3E3E3",
+              fontSize: 14,
+              textAlign: "right",
+              flexShrink: 0,
+            }}
+          />
+        </div>
 
         <div
           style={{

@@ -1,8 +1,11 @@
 import { describe, expect, it, mock } from "bun:test";
 import {
+  extractVideoIdFromUrl,
   extractVideoMetadataFromElement,
-  triggerAddToQueueOnCard,
+  getCachedVideoMetadata,
+  setCachedVideoTarget,
 } from "../youtube-dom";
+import { extractVideoIdFromUrl as sharedExtractVideoIdFromUrl } from "../../shared/youtube-url";
 import { injectIntoYouTubePopupMenu } from "../menu-injector";
 
 describe("YouTube DOM Extraction & 3-Dot Menu Injection (REQ-1.1, REQ-1.5, REQ-5.2)", () => {
@@ -60,19 +63,37 @@ describe("YouTube DOM Extraction & 3-Dot Menu Injection (REQ-1.1, REQ-1.5, REQ-5
     expect(onSelect).toHaveBeenCalledTimes(1);
   });
 
-  it("triggers Add to Queue button on cached video card", async () => {
-    const queueClicked = mock(() => {});
-    document.body.innerHTML = `
-      <ytd-rich-item-renderer>
-        <button aria-label="Add to queue">Queue</button>
-      </ytd-rich-item-renderer>
-    `;
-    const card = document.querySelector("ytd-rich-item-renderer") as HTMLElement;
-    const btn = card.querySelector("button")!;
-    btn.addEventListener("click", queueClicked);
+  it("re-exports extractVideoIdFromUrl from shared/youtube-url and parses URLs", () => {
+    expect(extractVideoIdFromUrl).toBe(sharedExtractVideoIdFromUrl);
+    expect(extractVideoIdFromUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toEqual({
+      videoId: "dQw4w9WgXcQ",
+      isShorts: false,
+      canonicalUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+    });
+    expect(extractVideoIdFromUrl("/shorts/short123")).toEqual({
+      videoId: "short123",
+      isShorts: true,
+      canonicalUrl: "https://www.youtube.com/shorts/short123",
+    });
+    expect(extractVideoIdFromUrl("https://youtu.be/abc987")).toEqual({
+      videoId: "abc987",
+      isShorts: false,
+      canonicalUrl: "https://www.youtube.com/watch?v=abc987",
+    });
+  });
 
-    const ok = await triggerAddToQueueOnCard(card);
-    expect(ok).toBe(true);
-    expect(queueClicked).toHaveBeenCalledTimes(1);
+  it("caches video metadata via setCachedVideoTarget without a card element", () => {
+    const meta = {
+      videoId: "vid123",
+      title: "Sample Video",
+      channelName: "Sample Channel",
+      durationText: "5:00",
+      viewCountText: "10K views",
+      videoUrl: "https://www.youtube.com/watch?v=vid123",
+      isShorts: false,
+    };
+
+    setCachedVideoTarget(meta);
+    expect(getCachedVideoMetadata()).toEqual(meta);
   });
 });

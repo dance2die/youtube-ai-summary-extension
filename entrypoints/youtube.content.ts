@@ -1,21 +1,26 @@
-import {
-  formatPlainTextSummary,
-  renderAnalysisToConsole,
-} from "../src/content/console-ui/render";
 import { observeYouTubeThreeDotMenu } from "../src/content/menu-injector";
+import { showQueueToast } from "../src/content/toast";
 import {
   extractVideoMetadataFromElement,
-  getCachedVideoCard,
   getCachedVideoMetadata,
   setCachedVideoTarget,
-  triggerAddToQueueOnCard,
 } from "../src/content/youtube-dom";
-import { fetchYouTubeVideoData } from "../src/offscreen/caption-fetcher";
-import { detectOutputLang } from "../src/shared/classifier";
-import type { AnalysisResult, ExtensionMessage, VideoMetadata } from "../src/shared/types";
+import type { EnqueueStatus, ExtensionMessage, VideoMetadata } from "../src/shared/types";
 
-let latestResult: AnalysisResult | null = null;
 let hoverTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function shouldResetSessionOnLoad(
+  pathname: string,
+  navEntries?: ArrayLike<{ type?: string }>,
+): boolean {
+  const entries =
+    navEntries ??
+    (typeof performance !== "undefined"
+      ? (performance.getEntriesByType("navigation") as ArrayLike<{ type?: string }>)
+      : []);
+  const firstEntry = entries[0];
+  return firstEntry?.type === "reload" && !pathname.startsWith("/watch");
+}
 
 function updateActiveCardFromTarget(target: EventTarget | null, immediate = false): void {
   if (!(target instanceof Element)) return;
@@ -23,7 +28,7 @@ function updateActiveCardFromTarget(target: EventTarget | null, immediate = fals
   if (!extracted) return;
 
   const prev = getCachedVideoMetadata();
-  setCachedVideoTarget(extracted.card, extracted.metadata);
+  setCachedVideoTarget(extracted.metadata);
 
   if (prev?.videoId === extracted.metadata.videoId && !immediate) return;
 
@@ -45,67 +50,30 @@ function updateActiveCardFromTarget(target: EventTarget | null, immediate = fals
   }
 }
 
-async function triggerAnalysis(video: VideoMetadata): Promise<void> {
-  console.info(`%c✦ Analyzing: ${video.title}...`, "color:#A8C7FA;font-weight:bold;");
-  const lang = detectOutputLang(video.title);
-  const { segments, chapters } = await fetchYouTubeVideoData(video.videoId, lang);
-
+function enqueueVideo(video: VideoMetadata): void {
   chrome.runtime
     .sendMessage({
-      type: "ANALYZE_VIDEO",
+      type: "ENQUEUE_VIDEO",
       video,
-      prefetchedSegments: segments ?? undefined,
-      prefetchedChapters: chapters.length > 0 ? chapters : undefined,
     } satisfies ExtensionMessage)
-    .catch((err) => console.error("[YT-AI] Failed to send analysis request:", err));
-}
-
-async function handleConsoleAction(
-  action: "open" | "queue" | "jump" | "copy",
-  index = 1,
-): Promise<void> {
-  const result = latestResult;
-  const video = result?.video || getCachedVideoMetadata();
-  if (!video) {
-    console.warn("[YT-AI] No active video card selected yet.");
-    return;
-  }
-
-  switch (action) {
-    case "open":
-      window.open(video.videoUrl, "_blank", "noopener");
-      break;
-    case "queue": {
-      const ok = await triggerAddToQueueOnCard(getCachedVideoCard());
-      console.info(
-        ok
-          ? `%c✓ Added to YouTube Queue: ${video.title}`
-          : "%c⚠ Could not find YouTube's Add to Queue button on this card.",
-        "color:#6DD58C;",
-      );
-      break;
-    }
-    case "jump": {
-      const moment = result?.keyMoments[index - 1];
-      const targetUrl = moment
-        ? `${video.videoUrl}${video.videoUrl.includes("?") ? "&" : "?"}t=${moment.seconds}s`
-        : video.videoUrl;
-      window.open(targetUrl, "_blank", "noopener");
-      break;
-    }
-    case "copy": {
-      if (result) {
-        await navigator.clipboard.writeText(formatPlainTextSummary(result));
-        console.info("%c✓ Summary copied to clipboard.", "color:#6DD58C;");
+    .then((response: { status?: EnqueueStatus } | undefined) => {
+      if (response?.status) {
+        showQueueToast(response.status, video.title);
       }
-      break;
-    }
-  }
+    })
+    .catch((err) => console.error("[YT-AI] Failed to enqueue video:", err));
 }
 
 export default defineContentScript({
   matches: ["*://*.youtube.com/*"],
   main() {
+    // 0. Reset session queue on non-/watch YouTube feed reload
+    if (shouldResetSessionOnLoad(location.pathname)) {
+      chrome.runtime
+        .sendMessage({ type: "RESET_SESSION_QUEUE" } satisfies ExtensionMessage)
+        .catch(() => {});
+    }
+
     // 1. Proactively update context menu label on hover & right-click pointerdown (REQ-1.1)
     document.addEventListener("pointerenter", (e) => updateActiveCardFromTarget(e.target), true);
     document.addEventListener(
@@ -124,23 +92,12 @@ export default defineContentScript({
     document.addEventListener("contextmenu", (e) => updateActiveCardFromTarget(e.target, true), true);
 
     // 2. Inject dynamic item into YouTube's 3-dot (⋮) menu (REQ-1.5)
-    observeYouTubeThreeDotMenu(getCachedVideoMetadata, triggerAnalysis);
+    observeYouTubeThreeDotMenu(getCachedVideoMetadata, enqueueVideo);
 
-    // 3. Receive commands from DevTools MAIN-world window.ytai bridge (REQ-5.2)
-    window.addEventListener("message", (event) => {
-      if (event.source !== window || event.data?.source !== "YT_AI_CONSOLE_CMD") return;
-      void handleConsoleAction(event.data.action, event.data.index);
-    });
-
-    // 4. Receive analysis results or context-menu triggers from Background
+    // 3. Receive toast notifications from Background (e.g. after right-click context menu enqueue)
     chrome.runtime.onMessage.addListener((message: ExtensionMessage) => {
-      if (message.type === "ANALYZE_VIDEO") {
-        void triggerAnalysis(message.video);
-      } else if (message.type === "ANALYSIS_RESULT") {
-        latestResult = message.result;
-        void renderAnalysisToConsole(message.result);
-      } else if (message.type === "ANALYSIS_ERROR") {
-        console.error(`[YT-AI] Analysis failed for "${message.video.title}":`, message.error);
+      if (message.type === "QUEUE_TOAST") {
+        showQueueToast(message.status, message.title);
       }
     });
   },

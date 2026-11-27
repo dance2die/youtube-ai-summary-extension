@@ -44,15 +44,10 @@ export interface AnalysisResult {
   outputLang: OutputLang;
   topicTag: string;
   verdict: VerdictType;
-  /** @deprecated Removed when legacy console-ui and jev-scorer bait scoring are removed in Milestones 2B/3B. */
-  baitScore: number; // 0.0 - 5.0
   directAnswer: string;
   keyMoments: TimestampBullet[];
-  /** @deprecated Replaced by `fallback` in Milestones 2B/3B. */
-  usedBuiltInAI: boolean;
-  /** Per-video fallback provenance; becomes required once offscreen pipeline migrates in Milestone 2B. */
-  fallback?: FallbackInfo;
-  transcriptSource: "youtube-captions" | "voz-audio" | "metadata-fallback";
+  fallback: FallbackInfo;
+  transcriptSource: "youtube-captions" | "metadata-fallback";
 }
 
 export interface QueueJob {
@@ -85,34 +80,11 @@ export type ExtensionMessage =
   | { type: "CLEAR_SESSION_QUEUE" }
   | { type: "RESET_SESSION_QUEUE" }
   | {
-      /** @deprecated Replaced by ENQUEUE_VIDEO in Milestone 3A/3B. */
-      type: "ANALYZE_VIDEO";
-      video: VideoMetadata;
-      prefetchedSegments?: TranscriptSegment[];
-      prefetchedChapters?: TimestampBullet[];
-    }
-  | {
       type: "RUN_OFFSCREEN_ANALYSIS";
-      jobId?: string;
+      jobId: string;
       video: VideoMetadata;
       settings: ExtensionSettings;
-      /** @deprecated Removed in Milestone 2B/3B. */
-      prefetchedSegments?: TranscriptSegment[];
-      /** @deprecated Removed in Milestone 2B/3B. */
-      prefetchedChapters?: TimestampBullet[];
     }
-  | { type: "ANALYSIS_RESULT"; jobId?: string; result: AnalysisResult }
-  | {
-      type: "ANALYSIS_ERROR";
-      jobId?: string;
-      /** @deprecated Removed in Milestone 3B. */
-      video: VideoMetadata;
-      error: string;
-    }
-  | {
-      type: "ANALYSIS_PROGRESS";
-      jobId?: string;
-      /** @deprecated Removed in Milestone 3B. */
-      videoId?: string;
-      stage: "fetching" | "analyzing" | (string & {});
-    };
+  | { type: "ANALYSIS_PROGRESS"; jobId: string; stage: "fetching" | "analyzing" }
+  | { type: "ANALYSIS_RESULT"; jobId: string; result: AnalysisResult }
+  | { type: "ANALYSIS_ERROR"; jobId: string; error: string };

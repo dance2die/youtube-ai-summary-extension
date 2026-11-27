@@ -56,10 +56,8 @@ function makeResult(video: VideoMetadata): AnalysisResult {
     outputLang: "en",
     topicTag: "Tech",
     verdict: "CONFIRMED",
-    baitScore: 0,
     directAnswer: "Summary text",
     keyMoments: [{ seconds: 10, timeLabel: "0:10", text: "Key point" }],
-    usedBuiltInAI: false,
     fallback: {
       summarySource: "extractive",
       verdictSource: "open-jev",

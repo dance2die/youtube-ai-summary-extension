@@ -69,8 +69,13 @@
 
 ## 5. UI and navigation
 
-- [ ] **5.1 Render type-specific results.** Modify `src/content/console-ui/M3Card.tsx`, `theme.ts`, and `render.tsx`; test Korean/English headings, attribution, mode/coverage, absence of false verdict and bait score, and full copy. **Requires:** R1, R2, R6, R7. **Depends on:** 3.1–3.3.
-- [ ] **5.2 Support long lists and correct jumps.** Exercise `entrypoints/ytai-main.content.ts` and `entrypoints/youtube.content.ts`; ensure every detected item can be copied and reached via documented `ytai.jump(n)`, including item 4+ and >10 items. Clearly mark any card preview truncation; verify actual Text.js behavior before choosing paging. **Requires:** R4.4, R7.4. **Depends on:** 5.1.
+> **Side Panel migration note (`docs/designs/side-panel-queue.md`):** Tasks 5.1 and 5.2 (DevTools Console card rendering via `src/content/console-ui/` and the `window.ytai.*` / `ytai.jump()` bridge) are **superseded** by the Side Panel Master/Detail UI (`entrypoints/sidepanel/`, `src/sidepanel/`). Two explicit overrides apply:
+> - **R6.4 override:** The Side Panel keeps `open-jev` text verdicts (`CONFIRMED`, `EXAGGERATED`, `MYTH / CLICKBAIT`, `SPOILER`) with explicit per-video fallback provenance while removing numeric bait scores.
+> - **R7.4 override:** YouTube Watch Queue automation, Copy action, and `ytai.jump()` seeking are removed in favor of non-clickable thumbnails, a read-only timeline, and a plain new-tab YouTube link.
+> Future format-specific headings (R1.3) and `coverage` will render inside `src/sidepanel/DetailView.tsx` once Task 3.1 lands.
+
+- [ ] **5.1 Render type-specific results.** *(Superseded for DevTools Console by `docs/designs/side-panel-queue.md`; adapt for `src/sidepanel/DetailView.tsx` once Task 3.1 lands.)* Test Korean/English headings, attribution, mode/coverage, and honest fallback rendering. **Requires:** R1, R2, R6, R7. **Depends on:** 3.1–3.3.
+- [ ] **5.2 Support long lists and correct jumps.** *(Superseded by `docs/designs/side-panel-queue.md` — `entrypoints/ytai-main.content.ts` and `ytai.jump(n)` removed per R7.4 override; Detail view renders a read-only timeline.)* **Requires:** R4.4, R7.4. **Depends on:** 5.1.
 - [ ] **5.3 Correct model-status guidance if needed.** Modify `src/options/SettingsPanel.tsx` only after checking real Chrome/Edge and offscreen behavior; preserve default and stored user choice. **Requires:** R2.5, R7.2–R7.3. **Depends on:** 0.3, 4.2.
 
 ## 6. Verification and acceptance

@@ -1,0 +1,27 @@
+# Content
+
+## Overview
+Integrates the extension into YouTube pages by extracting video card metadata from the DOM, caching the active video metadata, injecting the dynamic AI action item into YouTube's native 3-dot popup menu, and displaying Shadow-DOM queue/duplicate toast notifications.
+
+## Interface
+- `injectIntoYouTubePopupMenu` (`[menu-injector.ts:injectIntoYouTubePopupMenu]`): Injects `#yt-ai-insight-menu-item` into classic (`tp-yt-paper-listbox`) or modern (`yt-list-view-model`) YouTube popup menus; returns `true` on success.
+- `observeYouTubeThreeDotMenu` (`[menu-injector.ts:observeYouTubeThreeDotMenu]`): Attaches a capturing document `click` listener and a `MutationObserver` on `document.body` to inject the AI menu item into visible menus.
+- `VIDEO_CARD_SELECTOR` (`[youtube-dom.ts:VIDEO_CARD_SELECTOR]`): CSS selector matching YouTube video and Shorts card renderers.
+- `getCachedVideoMetadata` / `setCachedVideoTarget` (`[youtube-dom.ts:getCachedVideoMetadata]`, `[youtube-dom.ts:setCachedVideoTarget]`): Accessors for the cached active `VideoMetadata`.
+- `extractVideoIdFromUrl` (`[youtube-dom.ts:extractVideoIdFromUrl]`): Re-exported from `src/shared/youtube-url.ts`; parses `/shorts/<id>`, `/watch?v=<id>`, and `youtu.be/<id>` URLs into `{ videoId, isShorts, canonicalUrl } | null`.
+- `extractVideoMetadataFromElement` (`[youtube-dom.ts:extractVideoMetadataFromElement]`): Extracts `{ card, metadata } | null` from a YouTube card element or descendant.
+- `showQueueToast` (`[toast.ts:showQueueToast]`): Renders an auto-dismissing Shadow-DOM toast overlay (bottom-right, non-blocking) for `"queued"`, `"duplicate-queued"`, and `"duplicate-ready"` statuses.
+
+## Invariants
+- Idempotent per-video injection: `injectIntoYouTubePopupMenu` deduplicates by `#yt-ai-insight-menu-item` and `data-video-id`, returning `true` without duplicating for the same video and replacing stale items when `videoId` changes (`[menu-injector.ts:INJECTED_ITEM_ID]`, `[menu-injector.ts:injectIntoYouTubePopupMenu]`).
+- Complete extraction requirement: `extractVideoMetadataFromElement` returns `null` unless a matching card, parseable video URL, and non-empty title are all found (`[youtube-dom.ts:extractVideoMetadataFromElement]`).
+- Canonical URL normalization: `extractVideoIdFromUrl` always outputs `https://www.youtube.com/shorts/<id>` for Shorts and `https://www.youtube.com/watch?v=<id>` for watch/`youtu.be` URLs (`[src/shared/youtube-url.ts:extractVideoIdFromUrl]`).
+
+## Side Effects
+- Mutates YouTube DOM by appending/removing `#yt-ai-insight-menu-item`, closing `tp-yt-iron-dropdown` (via `.close()` or synthetic Escape `KeyboardEvent` and style/attribute changes), and clearing `overflow` styles on `document.documentElement` and `document.body` (`[menu-injector.ts:injectIntoYouTubePopupMenu]`).
+- Registers a global capturing `document` click listener, schedules `setTimeout` retries at `30ms`, `100ms`, and `250ms`, and starts a `MutationObserver` on `document.body` (`[menu-injector.ts:observeYouTubeThreeDotMenu]`).
+- Mutates module-level `cachedVideoMetadata` state (`[youtube-dom.ts:setCachedVideoTarget]`).
+- Mounts and auto-dismisses a Shadow-DOM toast overlay in `document.body` (`[toast.ts:showQueueToast]`).
+
+## Verification
+- Run: `bun run test`

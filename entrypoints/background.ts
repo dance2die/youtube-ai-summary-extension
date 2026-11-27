@@ -1,14 +1,39 @@
 import { classifyVideo } from "../src/shared/classifier";
-import { getSettings } from "../src/shared/storage";
+import {
+  SESSION_QUEUE_STORAGE_KEY,
+  activateJob,
+  clearSessionQueue,
+  completeJob,
+  deleteTerminalJob,
+  enqueueJob,
+  failJob,
+  getNextQueuedJob,
+  getPendingCount,
+  getSessionQueue,
+  markJobStage,
+  trimTerminalJobs,
+} from "../src/shared/queue-store";
+import {
+  SETTINGS_STORAGE_KEY,
+  clampMaxSavedSummaries,
+  getSettings,
+} from "../src/shared/storage";
 import type {
+  EnqueueStatus,
   ExtensionMessage,
-  TimestampBullet,
-  TranscriptSegment,
+  ExtensionSettings,
+  QueueJob,
+  SessionQueueState,
   VideoMetadata,
 } from "../src/shared/types";
+import { extractVideoIdFromUrl } from "../src/shared/youtube-url";
 
 const MENU_ID = "yt-ai-insight-context-item";
-let lastContextVideo: VideoMetadata | null = null;
+const DEFAULT_JOB_TIMEOUT_MS = 120_000;
+
+export interface BackgroundOptions {
+  jobTimeoutMs?: number;
+}
 
 async function ensureOffscreenDocument(): Promise<void> {
   if (!chrome.offscreen) return;
@@ -28,79 +53,288 @@ async function ensureOffscreenDocument(): Promise<void> {
   });
 }
 
-async function runAnalysisForTab(
-  tabId: number,
-  video: VideoMetadata,
-  prefetchedSegments?: TranscriptSegment[],
-  prefetchedChapters?: TimestampBullet[],
-): Promise<void> {
+async function setOpenPanelOnActionClick(): Promise<void> {
   try {
-    await ensureOffscreenDocument();
-    const settings = await getSettings();
-
-    const response = (await chrome.runtime.sendMessage({
-      type: "RUN_OFFSCREEN_ANALYSIS",
-      video,
-      settings,
-      prefetchedSegments,
-      prefetchedChapters,
-    } satisfies ExtensionMessage)) as ExtensionMessage | undefined;
-
-    if (response?.type === "ANALYSIS_RESULT") {
-      await chrome.tabs.sendMessage(tabId, response);
-    } else if (response?.type === "ANALYSIS_ERROR") {
-      await chrome.tabs.sendMessage(tabId, response);
-    }
-  } catch (err) {
-    await chrome.tabs.sendMessage(tabId, {
-      type: "ANALYSIS_ERROR",
-      video,
-      error: err instanceof Error ? err.message : String(err),
-    } satisfies ExtensionMessage);
+    await chrome.sidePanel?.setPanelBehavior?.({ openPanelOnActionClick: true });
+  } catch {
+    // Ignore if browser version does not support setPanelBehavior
   }
 }
 
-export default defineBackground(() => {
-  chrome.runtime.onInstalled.addListener(() => {
-    chrome.contextMenus.create({
-      id: MENU_ID,
-      title: "AI: Summary",
-      contexts: ["all"],
-      documentUrlPatterns: ["*://*.youtube.com/*"],
+function createContextMenuIdempotently(): void {
+  if (!chrome.contextMenus) return;
+  const createItem = () => {
+    chrome.contextMenus.create(
+      {
+        id: MENU_ID,
+        title: "🤖 AI: Summary",
+        contexts: ["all"],
+        documentUrlPatterns: ["*://*.youtube.com/*"],
+      },
+      () => {
+        void chrome.runtime.lastError;
+      },
+    );
+  };
+
+  if (typeof chrome.contextMenus.removeAll === "function") {
+    chrome.contextMenus.removeAll(createItem);
+  } else {
+    createItem();
+  }
+}
+
+async function syncBadge(state: SessionQueueState): Promise<void> {
+  const pending = getPendingCount(state);
+  const text = pending > 0 ? String(pending) : "";
+  try {
+    await chrome.action?.setBadgeText?.({ text });
+  } catch {
+    // Ignore badge errors in headless/unsupported contexts
+  }
+}
+
+export function registerBackgroundListeners(options?: BackgroundOptions): void {
+  const jobTimeoutMs = options?.jobTimeoutMs ?? DEFAULT_JOB_TIMEOUT_MS;
+
+  let lastContextVideo: VideoMetadata | null = null;
+  let isOffscreenRunning = false;
+  let writeChain: Promise<unknown> = Promise.resolve();
+
+  function enqueueWrite<T>(fn: () => Promise<T>): Promise<T> {
+    const next = writeChain.then(fn, fn);
+    writeChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
+  }
+
+  async function runSingleJob(job: QueueJob): Promise<void> {
+    let timedOut = false;
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+
+    try {
+      await ensureOffscreenDocument();
+      const settings = await getSettings();
+
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timerId = setTimeout(() => {
+          timedOut = true;
+          reject(new Error("Analysis timed out"));
+        }, jobTimeoutMs);
+      });
+
+      const response = (await Promise.race([
+        chrome.runtime.sendMessage({
+          type: "RUN_OFFSCREEN_ANALYSIS",
+          jobId: job.jobId,
+          video: job.video,
+          settings,
+        } satisfies ExtensionMessage) as Promise<ExtensionMessage | undefined>,
+        timeoutPromise,
+      ])) as ExtensionMessage | undefined;
+
+      if (response?.type === "ANALYSIS_RESULT") {
+        await enqueueWrite(async () => {
+          const state = await completeJob(job.jobId, response.result, settings.maxSavedSummaries);
+          await syncBadge(state);
+        });
+      } else {
+        const errorMsg =
+          response?.type === "ANALYSIS_ERROR"
+            ? response.error
+            : "Offscreen worker returned an unexpected response";
+        await enqueueWrite(async () => {
+          const state = await failJob(job.jobId, errorMsg, settings.maxSavedSummaries);
+          await syncBadge(state);
+        });
+      }
+    } catch (err) {
+      if (timedOut) {
+        try {
+          await chrome.offscreen?.closeDocument?.();
+        } catch {
+          // Ignore close errors if document already closed
+        }
+      }
+      const settings = await getSettings();
+      const errorMsg = err instanceof Error ? err.message : String(err);
+      await enqueueWrite(async () => {
+        const state = await failJob(job.jobId, errorMsg, settings.maxSavedSummaries);
+        await syncBadge(state);
+      });
+    } finally {
+      if (timerId !== undefined) clearTimeout(timerId);
+      isOffscreenRunning = false;
+      void scheduleNextJob();
+    }
+  }
+
+  async function scheduleNextJob(): Promise<void> {
+    if (isOffscreenRunning) return;
+
+    const jobToRun = await enqueueWrite(async () => {
+      if (isOffscreenRunning) return null;
+      const state = await getSessionQueue();
+      if (state.activeJobId !== null) {
+        await syncBadge(state);
+        return null;
+      }
+
+      const next = getNextQueuedJob(state);
+      if (!next) {
+        await syncBadge(state);
+        return null;
+      }
+
+      const activated = await activateJob(next.jobId);
+      await syncBadge(activated);
+      isOffscreenRunning = true;
+      return next;
     });
+
+    if (jobToRun) {
+      void runSingleJob(jobToRun);
+    }
+  }
+
+  async function reconcileOnStartup(): Promise<void> {
+    await enqueueWrite(async () => {
+      let state = await getSessionQueue();
+      if (state.activeJobId !== null && !isOffscreenRunning) {
+        const settings = await getSettings();
+        state = await failJob(
+          state.activeJobId,
+          "Interrupted by browser or worker restart",
+          settings.maxSavedSummaries,
+        );
+      }
+      await syncBadge(state);
+    });
+    void scheduleNextJob();
+  }
+
+  function resolveContextMenuVideo(info: chrome.contextMenus.OnClickData): VideoMetadata | null {
+    if (info.linkUrl) {
+      const parsed = extractVideoIdFromUrl(info.linkUrl);
+      if (parsed) {
+        if (lastContextVideo?.videoId === parsed.videoId) {
+          return lastContextVideo;
+        }
+        return {
+          videoId: parsed.videoId,
+          title: info.linkUrl,
+          channelName: "",
+          durationText: "",
+          viewCountText: "",
+          videoUrl: parsed.canonicalUrl,
+          isShorts: info.linkUrl.includes("/shorts/") || parsed.isShorts,
+        };
+      }
+    }
+    return lastContextVideo;
+  }
+
+  chrome.runtime.onInstalled.addListener(() => {
+    void setOpenPanelOnActionClick();
+    createContextMenuIdempotently();
   });
 
-  chrome.runtime.onMessage.addListener((message: ExtensionMessage, sender) => {
+  chrome.runtime.onStartup?.addListener(() => {
+    void setOpenPanelOnActionClick();
+    void reconcileOnStartup();
+  });
+
+  chrome.runtime.onMessage.addListener((message: ExtensionMessage, _sender, sendResponse) => {
     if (message.type === "UPDATE_CONTEXT_MENU") {
       lastContextVideo = message.video;
       const { menuLabel } = classifyVideo(message.video.title, message.video.isShorts);
-      chrome.contextMenus.update(MENU_ID, { title: menuLabel }).catch(() => {});
+      chrome.contextMenus.update(MENU_ID, { title: `🤖 ${menuLabel}` }).catch(() => {});
       return;
     }
 
-    if (message.type === "ANALYZE_VIDEO" && sender.tab?.id !== undefined) {
-      void runAnalysisForTab(
-        sender.tab.id,
-        message.video,
-        message.prefetchedSegments,
-        message.prefetchedChapters,
-      );
+    if (message.type === "ENQUEUE_VIDEO") {
+      void enqueueWrite(async () => {
+        const result = await enqueueJob(message.video);
+        await syncBadge(result.state);
+        return result.status;
+      })
+        .then((status: EnqueueStatus) => {
+          sendResponse({ status });
+          void scheduleNextJob();
+        })
+        .catch(() => {
+          sendResponse({ status: "duplicate-queued" satisfies EnqueueStatus });
+        });
+      return true;
+    }
+
+    if (message.type === "ANALYSIS_PROGRESS") {
+      void enqueueWrite(() => markJobStage(message.jobId, message.stage));
+      return;
+    }
+
+    if (message.type === "DELETE_JOB") {
+      void enqueueWrite(async () => {
+        const state = await deleteTerminalJob(message.jobId);
+        await syncBadge(state);
+      });
+      return;
+    }
+
+    if (message.type === "CLEAR_SESSION_QUEUE" || message.type === "RESET_SESSION_QUEUE") {
+      void enqueueWrite(async () => {
+        const state = await clearSessionQueue();
+        await syncBadge(state);
+      });
+      return;
     }
   });
 
-  chrome.contextMenus.onClicked.addListener((info, tab) => {
-    if (info.menuItemId !== MENU_ID || !tab?.id || !lastContextVideo) return;
-    // Ask the tab's content script to fetch captions same-origin and trigger analysis,
-    // falling back to offscreen if tab messaging fails.
-    chrome.tabs
-      .sendMessage(tab.id, {
-        type: "ANALYZE_VIDEO",
-        video: lastContextVideo,
-      } satisfies ExtensionMessage)
-      .catch(() => {
-        if (tab.id !== undefined && lastContextVideo) {
-          void runAnalysisForTab(tab.id, lastContextVideo);
-        }
-      });
+  chrome.contextMenus?.onClicked.addListener((info, tab) => {
+    if (info.menuItemId !== MENU_ID) return;
+    const video = resolveContextMenuVideo(info);
+    if (!video) return;
+
+    void enqueueWrite(async () => {
+      const result = await enqueueJob(video);
+      await syncBadge(result.state);
+      return result.status;
+    }).then((status) => {
+      void scheduleNextJob();
+      if (tab?.id !== undefined) {
+        chrome.tabs
+          .sendMessage(tab.id, {
+            type: "QUEUE_TOAST",
+            status,
+            title: video.title,
+          } satisfies ExtensionMessage)
+          .catch(() => {});
+      }
+    });
   });
+
+  chrome.storage?.sync?.onChanged?.addListener((changes) => {
+    const settingsChange = changes[SETTINGS_STORAGE_KEY];
+    if (!settingsChange) return;
+    const nextSettings = settingsChange.newValue as Partial<ExtensionSettings> | undefined;
+    const maxSavedSummaries = clampMaxSavedSummaries(nextSettings?.maxSavedSummaries);
+
+    void enqueueWrite(async () => {
+      const current = await getSessionQueue();
+      const trimmed = trimTerminalJobs(current, maxSavedSummaries);
+      if (trimmed.jobs.length !== current.jobs.length && chrome.storage?.session) {
+        await chrome.storage.session.set({ [SESSION_QUEUE_STORAGE_KEY]: trimmed });
+        await syncBadge(trimmed);
+      }
+    });
+  });
+
+  void setOpenPanelOnActionClick();
+  void reconcileOnStartup();
+}
+
+export default defineBackground(() => {
+  registerBackgroundListeners();
 });

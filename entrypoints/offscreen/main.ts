@@ -32,7 +32,6 @@ chrome.runtime.onMessage.addListener(
         sendResponse({
           type: "ANALYSIS_ERROR",
           jobId,
-          video: message.video,
           error: err instanceof Error ? err.message : String(err),
         } satisfies ExtensionMessage);
       });

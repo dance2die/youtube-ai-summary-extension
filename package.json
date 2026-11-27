@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Context-aware YouTube AI Direct Answers, Why-Watch Spoilers, and Summaries in DevTools Console via Text.js, Desert Ant, and open-jev",
+  "description": "On-device YouTube AI summaries in a Chrome/Edge Side Panel with a sequential analysis queue via Desert Ant, open-jev, and optional Browser Built-in AI",
   "scripts": {
     "dev": "wxt",
     "dev:edge": "wxt -b edge",
@@ -21,8 +21,6 @@
     "@desert-ant-labs/voz": "latest",
     "@huggingface/transformers": "latest",
     "@litertjs/core": "latest",
-    "@textjs/core": "latest",
-    "@textjs/react": "latest",
     "onnxruntime-web": "latest",
     "open-jev": "latest",
     "react": "^19.0.0",

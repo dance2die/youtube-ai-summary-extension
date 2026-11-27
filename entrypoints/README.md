@@ -1,0 +1,27 @@
+# entrypoints
+
+## Overview
+WXT extension entrypoints coordinating the Chrome/Edge background service worker, isolated-world YouTube content script, and child HTML/UI entrypoints for the offscreen worker, Side Panel, and Options page.
+
+## Interface
+- `[background.ts:registerBackgroundListeners]` / `[background.ts:default]` — WXT background service worker entrypoint (`defineBackground`) configuring `openPanelOnActionClick: true`, managing the `🤖` YouTube context menu (`MENU_ID`), serializing all `chrome.storage.session` queue writes via `writeChain`, running 1-at-a-time offscreen jobs with a watchdog timeout, updating the toolbar badge, and trimming terminal jobs on `chrome.storage.sync.onChanged`.
+- `[youtube.content.ts:default]` — Isolated-world WXT content script entrypoint (`defineContentScript` matching `*://*.youtube.com/*`) tracking hovered/right-clicked video cards, injecting the 3-dot menu item, synchronously sending `ENQUEUE_VIDEO`, rendering `QUEUE_TOAST` notifications, and sending `RESET_SESSION_QUEUE` on non-`/watch` reloads.
+- [offscreen](./offscreen/README.md) — Offscreen document entrypoint executing `RUN_OFFSCREEN_ANALYSIS` requests via `analyzeVideoPipeline` and emitting `ANALYSIS_PROGRESS` stage ticks.
+- [sidepanel](./sidepanel/README.md) — Side Panel entrypoint mounting `SidePanelApp`.
+- [options](./options/README.md) — Extension options page entrypoint mounting `SettingsPanel`.
+
+## Invariants
+- `[background.ts:ensureOffscreenDocument]` — Checks `chrome.runtime.getContexts` for an existing `OFFSCREEN_DOCUMENT` at `offscreen.html` before calling `chrome.offscreen.createDocument`, and returns early if `chrome.offscreen` is unavailable.
+- `[background.ts:registerBackgroundListeners]` — Sole writer to `chrome.storage.session` (`ytAiSessionQueue`) via `writeChain`; enforces 1-at-a-time execution via `isOffscreenRunning`; reconciles orphaned `activeJobId` on SW startup.
+- `[background.ts:chrome.contextMenus.onClicked]` — Resolves `info.linkUrl` via `extractVideoIdFromUrl` (falling back to `lastContextVideo`), and silently no-ops when neither yields a valid video.
+- `[youtube.content.ts:updateActiveCardFromTarget]` — Skips redundant non-immediate `UPDATE_CONTEXT_MENU` messages when `prev?.videoId === extracted.metadata.videoId`, and debounces non-immediate updates by 40ms via `hoverTimer`.
+- `[youtube.content.ts:main]` — Sends `RESET_SESSION_QUEUE` on startup only when `PerformanceNavigationTiming.type === "reload"` and `!location.pathname.startsWith("/watch")`.
+
+## Side Effects
+- `[background.ts:chrome.runtime.onInstalled]` — Enables `openPanelOnActionClick: true` and idempotently creates the `yt-ai-insight-context-item` (`🤖 AI: Summary`) context menu item for `*://*.youtube.com/*`.
+- `[background.ts:ensureOffscreenDocument]` — Creates a Chrome offscreen document (`offscreen.html`) with reason `chrome.offscreen.Reason.WORKERS` (and closes it on watchdog timeout).
+- `[background.ts:registerBackgroundListeners]` — Persists `ytAiSessionQueue` in `chrome.storage.session`, updates `chrome.action.setBadgeText`, updates the `🤖` context menu title, and sends `QUEUE_TOAST` messages to YouTube tabs.
+- `[youtube.content.ts:main]` — Attaches capture-phase DOM listeners (`pointerenter`, `pointerdown`, `contextmenu`), starts 3-dot menu observation via `observeYouTubeThreeDotMenu`, attaches `chrome.runtime.onMessage` listener for `QUEUE_TOAST`, and displays Shadow-DOM toast notifications.
+
+## Verification
+- Run: `bun run test`

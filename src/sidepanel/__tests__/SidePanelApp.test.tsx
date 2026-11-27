@@ -55,13 +55,11 @@ function makeResult(
     outputLang: "en",
     topicTag: "Tech",
     verdict: "CONFIRMED",
-    baitScore: 3.7,
     directAnswer: "This video directly explains how local inference works.",
     keyMoments: [
       { seconds: 15, timeLabel: "0:15", text: "Introduces the core benchmark" },
       { seconds: 90, timeLabel: "1:30", text: "Shows the final verdict" },
     ],
-    usedBuiltInAI: true,
     fallback: defaultFallback,
     transcriptSource: "youtube-captions",
     ...overrides,
@@ -282,7 +280,6 @@ describe("SidePanelApp", () => {
         completedAt: 2000 + idx * 100,
         result: makeResult(video, {
           verdict,
-          baitScore: 4.9,
           fallback:
             idx === 0
               ? {
@@ -459,7 +456,6 @@ describe("SidePanelApp", () => {
       completedAt: 2000,
       result: makeResult(v1, {
         verdict: "EXAGGERATED",
-        baitScore: 4.2,
         directAnswer: "The benchmark is real but cherry-picks one workload.",
         fallback: {
           summarySource: "extractive",

@@ -1,0 +1,25 @@
+# Shared
+
+## Overview
+Defines shared TypeScript contracts across content, Side Panel, background, offscreen, and options contexts, along with deterministic video title intent/language classification, `chrome.storage.sync` settings persistence, `chrome.storage.session` queue state management, and YouTube URL/thumbnail helpers.
+
+## Interface
+- `detectOutputLang` (`[classifier.ts:detectOutputLang]`): Returns `"ko"` if the title contains Hangul characters (`HANGUL_REGEX`), otherwise `"en"`.
+- `classifyVideoIntent` (`[classifier.ts:classifyVideoIntent]`): Classifies `(title, isShorts)` into `"answer"`, `"why"`, or `"summary"`.
+- `getMenuLabelForIntent` (`[classifier.ts:getMenuLabelForIntent]`): Maps `IntentType` to `"AI: Answer this"`, `"AI: Why watch?"`, or `"AI: Summary"`.
+- `classifyVideo` (`[classifier.ts:classifyVideo]`): Returns `{ intent, outputLang, menuLabel }`.
+- `DEFAULT_SETTINGS` / `clampMaxSavedSummaries` / `getSettings` / `saveSettings` (`[storage.ts]`): Manages `ExtensionSettings` (`useBuiltInAI: false`, `maxSavedSummaries: 100`, clamped to integer `1..500`) in `chrome.storage.sync` (`ytAiExtensionSettings`).
+- `SESSION_QUEUE_STORAGE_KEY` / `getSessionQueue` / `enqueueJob` / `activateJob` / `markJobStage` / `completeJob` / `failJob` / `trimTerminalJobs` / `deleteTerminalJob` / `clearSessionQueue` / `getNextQueuedJob` / `getPendingCount` (`[queue-store.ts]`): Pure helpers and `chrome.storage.session` wrappers for the FIFO session queue (`ytAiSessionQueue`).
+- `extractVideoIdFromUrl` / `getThumbnailUrl` (`[youtube-url.ts]`): Parses YouTube watch/Shorts/`youtu.be` URLs and derives `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` thumbnails at render time.
+- Domain & messaging types (`[types.ts]`): `IntentType`, `OutputLang`, `VerdictType`, `VideoMetadata`, `TimestampBullet`, `TranscriptSegment`, `JobStage`, `FallbackInfo`, `AnalysisResult`, `QueueJob`, `SessionQueueState`, `EnqueueStatus`, `ExtensionSettings`, and `ExtensionMessage`.
+
+## Invariants
+- Deterministic intent precedence: `classifyVideoIntent` evaluates `QUESTION_BAIT_PATTERNS` (`"answer"`) before `isShorts || WHY_WATCH_PATTERNS` (`"why"`), defaulting to `"summary"` (`[classifier.ts:classifyVideoIntent]`).
+- Default-safe settings retrieval & clamping: `getSettings` always merges over `DEFAULT_SETTINGS` and clamps `maxSavedSummaries` to an integer in `1..500` (`[storage.ts:clampMaxSavedSummaries]`, `[storage.ts:getSettings]`).
+- Queue invariants: `enqueueJob` blocks active/queued/ready duplicates and replaces failed duplicates; `markJobStage`, `completeJob`, and `failJob` no-op when `jobId !== activeJobId`; `trimTerminalJobs` evicts oldest terminal jobs by `completedAt`; `deleteTerminalJob` only deletes `ready`/`failed` items (`[queue-store.ts]`).
+
+## Side Effects
+- Reads and writes `chrome.storage.sync` (`ytAiExtensionSettings`) and `chrome.storage.session` (`ytAiSessionQueue`).
+
+## Verification
+- Run: `bun run test`
