@@ -10,12 +10,13 @@ Integrates the extension into YouTube pages by extracting video card metadata fr
 - `getCachedVideoMetadata` / `setCachedVideoTarget` (`[youtube-dom.ts:getCachedVideoMetadata]`, `[youtube-dom.ts:setCachedVideoTarget]`): Accessors for the cached active `VideoMetadata`.
 - `extractVideoIdFromUrl` (`[youtube-dom.ts:extractVideoIdFromUrl]`): Re-exported from `src/shared/youtube-url.ts`; parses `/shorts/<id>`, `/watch?v=<id>`, and `youtu.be/<id>` URLs into `{ videoId, isShorts, canonicalUrl } | null`.
 - `extractVideoMetadataFromElement` (`[youtube-dom.ts:extractVideoMetadataFromElement]`): Extracts `{ card, metadata } | null` from a YouTube card element or descendant.
-- `showQueueToast` (`[toast.ts:showQueueToast]`): Renders an auto-dismissing Shadow-DOM toast overlay (bottom-right, non-blocking) for `"queued"`, `"duplicate-queued"`, and `"duplicate-ready"` statuses.
+- `TOAST_HOST_ID` / `TOAST_DURATION_MS` / `getToastMessage` / `dismissQueueToast` / `showQueueToast` (`[toast.ts]`): Constants, status label lookup, dismissal helper, and renderer for an auto-dismissing Shadow-DOM toast overlay (bottom-right, non-blocking) for `"queued"`, `"duplicate-queued"`, and `"duplicate-ready"` statuses.
 
 ## Invariants
 - Idempotent per-video injection: `injectIntoYouTubePopupMenu` deduplicates by `#yt-ai-insight-menu-item` and `data-video-id`, returning `true` without duplicating for the same video and replacing stale items when `videoId` changes (`[menu-injector.ts:INJECTED_ITEM_ID]`, `[menu-injector.ts:injectIntoYouTubePopupMenu]`).
 - Complete extraction requirement: `extractVideoMetadataFromElement` returns `null` unless a matching card, parseable video URL, and non-empty title are all found (`[youtube-dom.ts:extractVideoMetadataFromElement]`).
 - Canonical URL normalization: `extractVideoIdFromUrl` always outputs `https://www.youtube.com/shorts/<id>` for Shorts and `https://www.youtube.com/watch?v=<id>` for watch/`youtu.be` URLs (`[src/shared/youtube-url.ts:extractVideoIdFromUrl]`).
+- Single active toast: `showQueueToast` calls `dismissQueueToast()` before mounting `#yt-ai-queue-toast-host` so at most one toast overlay exists at a time (`[toast.ts:showQueueToast]`, `[toast.ts:dismissQueueToast]`).
 
 ## Side Effects
 - Mutates YouTube DOM by appending/removing `#yt-ai-insight-menu-item`, closing `tp-yt-iron-dropdown` (via `.close()` or synthetic Escape `KeyboardEvent` and style/attribute changes), and clearing `overflow` styles on `document.documentElement` and `document.body` (`[menu-injector.ts:injectIntoYouTubePopupMenu]`).

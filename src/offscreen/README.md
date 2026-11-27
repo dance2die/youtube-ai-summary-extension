@@ -6,7 +6,7 @@ Executes the on-device video analysis pipeline in the extension's offscreen cont
 ## Interface
 - `BuiltInAIStatus` (`[builtin-ai.ts:BuiltInAIStatus]`): Availability union `"available" | "downloadable" | "downloading" | "unavailable"`.
 - `checkBuiltInAIAvailability` (`[builtin-ai.ts:checkBuiltInAIAvailability]`): Probes `globalThis.LanguageModel.availability()` and legacy `globalThis.ai.languageModel.capabilities()`.
-- `synthesizeWithBuiltInAI` (`[builtin-ai.ts:synthesizeWithBuiltInAI]`): Synthesizes a 1–2 sentence direct answer via the browser's on-device Prompt API, returning `{ text: string | null; reason?: string }`.
+- `BuiltInAISynthesisResult` / `synthesizeWithBuiltInAI` (`[builtin-ai.ts:BuiltInAISynthesisResult]`, `[builtin-ai.ts:synthesizeWithBuiltInAI]`): Synthesizes a 1–2 sentence direct answer via the browser's on-device Prompt API, returning `{ text: string | null; reason?: string }`.
 - `YouTubeVideoData` (`[caption-fetcher.ts:YouTubeVideoData]`): Interface `{ segments: TranscriptSegment[] | null; chapters: TimestampBullet[] }`.
 - `parseChaptersFromDescription` (`[caption-fetcher.ts:parseChaptersFromDescription]`): Parses `MM:SS` / `HH:MM:SS` chapter lines from a video description and strips emoji pictographics.
 - `fetchYouTubeVideoData` (`[caption-fetcher.ts:fetchYouTubeVideoData]`): Fetches chapters and captions via Innertube Android `/youtubei/v1/player` with a `/watch?v=` HTML fallback.
@@ -15,7 +15,7 @@ Executes the on-device video analysis pipeline in the extension's offscreen cont
 - `classifyTopicWithGist` (`[desert-ant.ts:classifyTopicWithGist]`): Classifies topic via lazy-loaded `@desert-ant-labs/gist` (`topK: 1`) with regex fallback (`inferFallbackTopic`).
 - `formatTimestamp` (`[desert-ant.ts:formatTimestamp]`): Formats seconds as zero-padded `MM:SS`.
 - `extractAnswerAndKeyMoments` (`[desert-ant.ts:extractAnswerAndKeyMoments]`): Deterministic selector producing `{ directAnswer, keyMoments }` from explicit chapters or scored/spaced transcript segments.
-- `scoreWithJev` (`[jev-scorer.ts:scoreWithJev]`): Evaluates title vs. direct answer via lazy-loaded `open-jev` (`kev-0.6b`, `q4f16`) to return `{ verdict, verdictSource: "open-jev" | "fallback", fallbackReason?: string }` (no numeric bait score).
+- `JevVerdictResult` / `scoreWithJev` (`[jev-scorer.ts:JevVerdictResult]`, `[jev-scorer.ts:scoreWithJev]`): Evaluates title vs. direct answer via lazy-loaded `open-jev` (`kev-0.6b`, `q4f16`) to return `{ verdict, verdictSource: "open-jev" | "fallback", fallbackReason?: string }` (no numeric bait score).
 - `analyzeVideoPipeline` (`[pipeline.ts:analyzeVideoPipeline]`): Orchestrates classification, caption/chapter loading, Gist + extractive selection, optional Built-in AI synthesis, and `open-jev` verdict scoring, emitting optional `onProgress("fetching" | "analyzing")` callbacks and returning `AnalysisResult` with `fallback: FallbackInfo`.
 
 ## Invariants

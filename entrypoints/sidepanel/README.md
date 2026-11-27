@@ -4,8 +4,14 @@
 WXT Side Panel HTML/React entrypoint (`sidepanel.html`) registered for both Chrome and Edge MV3 builds and opened directly via `openPanelOnActionClick: true`.
 
 ## Interface
-- `[index.html]` — Host HTML document with `width=device-width, initial-scale=1` viewport sizing mounting `./main.tsx`.
-- `[main.tsx]` — React 19 `createRoot` bootstrap rendering `SidePanelApp` from `../../src/sidepanel/SidePanelApp`.
+- `[index.html:div#root]` — Side Panel HTML entrypoint (`YouTube AI Summaries`) with `width=device-width, initial-scale=1` viewport sizing providing the `#root` mount container and loading `./main.tsx`.
+- `[main.tsx:createRoot]` — Renders `SidePanelApp` from `../../src/sidepanel/SidePanelApp` into `#root` using `react-dom/client`.
+
+## Invariants
+- `[main.tsx:createRoot]` — Requires a DOM element with `id="root"` to exist at module evaluation time (`document.getElementById("root")!`, provided by `[index.html:div#root]`).
+
+## Side Effects
+- `[main.tsx:createRoot]` — Mutates the DOM by creating a React root and rendering `<SidePanelApp />` into `#root` on module evaluation.
 
 ## Verification
 - Run: `bun run test`

@@ -54,7 +54,7 @@ The model is browser-managed; its exact identity and capabilities vary by browse
 ## Current limitations
 
 - The browser model receives only the first 2,200 characters of the joined transcript. It may miss conclusions later in the video.
-- If browser AI is disabled, not ready, or fails, selected captions/chapters are used without a clear mode or failure reason. Missing captions can also limit results.
+- If browser AI is disabled, not ready, or fails, the extension falls back to selected captions/chapters and surfaces a per-video fallback badge and reason banner in the Side Panel; extractive fallback quality and missing captions can still limit results.
 - Chapter lists and moments are heuristic, may be truncated, and do not prove a creator recommended an item. The extension does not analyze video frames or uncaptioned audio.
 - English/Korean labels and prompts exist, but model/language support and summary quality are not established across browsers and videos. Verify important claims against the video.
 - See [requirements](docs/specs/video-type-aware-insights/requirements.md), [design](docs/specs/video-type-aware-insights/design.md), and [tasks](docs/specs/video-type-aware-insights/tasks.md) for the proposed improvements and remaining quality gates.
@@ -63,7 +63,7 @@ The model is browser-managed; its exact identity and capabilities vary by browse
 
 The extension is built with WXT (Manifest V3) and split into browser entrypoints (`entrypoints/`) and reusable domain/UI/pipeline modules (`src/`):
 
-1. **YouTube Content Script (`entrypoints/youtube.content.ts`, `src/content/`)** tracks hovered/right-clicked video cards, injects the 3-dot menu item, synchronously sends `ENQUEUE_VIDEO` to Background, renders Shadow-DOM queue/duplicate toasts, and sends `RESET_SESSION_QUEUE` on non-`/watch` feed reloads.
+1. **YouTube Content Script (`entrypoints/youtube.content.ts`, `src/content/`)** tracks hovered/right-clicked video cards, injects the 3-dot menu item, sends `ENQUEUE_VIDEO` to Background, renders Shadow-DOM queue/duplicate toasts, and sends `RESET_SESSION_QUEUE` on non-`/watch` feed reloads.
 2. **Background Service Worker (`entrypoints/background.ts`)** configures `openPanelOnActionClick: true`, manages the `🤖` YouTube context menu, acts as the sole serialized writer (`writeChain`) to `chrome.storage.session` (`ytAiSessionQueue`), runs the 1-at-a-time FIFO queue against the offscreen document with a watchdog timeout, reconciles orphaned jobs on startup, updates the toolbar badge, and trims terminal jobs when `maxSavedSummaries` changes.
 3. **Offscreen Analysis Pipeline (`entrypoints/offscreen/`, `src/offscreen/`)** runs on-device analysis using YouTube captions/chapters, Desert Ant (`@desert-ant-labs/gist`, `@desert-ant-labs/voz`, and extractive scoring), optional browser Built-in Prompt API (`LanguageModel` / `ai.languageModel`), and `open-jev` verdicts (without numeric bait scores), emitting `ANALYSIS_PROGRESS` stage ticks and per-video `FallbackInfo`.
 4. **Side Panel & Options UI (`entrypoints/sidepanel/`, `src/sidepanel/`, `entrypoints/options/`, `src/options/`)** renders the read-only Master/Detail Side Panel (`SidePanelApp`) and the `⚙️` Options page (`SettingsPanel`) for `useBuiltInAI` and `maxSavedSummaries`.

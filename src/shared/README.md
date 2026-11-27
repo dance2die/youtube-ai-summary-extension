@@ -8,9 +8,9 @@ Defines shared TypeScript contracts across content, Side Panel, background, offs
 - `classifyVideoIntent` (`[classifier.ts:classifyVideoIntent]`): Classifies `(title, isShorts)` into `"answer"`, `"why"`, or `"summary"`.
 - `getMenuLabelForIntent` (`[classifier.ts:getMenuLabelForIntent]`): Maps `IntentType` to `"AI: Answer this"`, `"AI: Why watch?"`, or `"AI: Summary"`.
 - `classifyVideo` (`[classifier.ts:classifyVideo]`): Returns `{ intent, outputLang, menuLabel }`.
-- `DEFAULT_SETTINGS` / `clampMaxSavedSummaries` / `getSettings` / `saveSettings` (`[storage.ts]`): Manages `ExtensionSettings` (`useBuiltInAI: false`, `maxSavedSummaries: 100`, clamped to integer `1..500`) in `chrome.storage.sync` (`ytAiExtensionSettings`).
-- `SESSION_QUEUE_STORAGE_KEY` / `getSessionQueue` / `enqueueJob` / `activateJob` / `markJobStage` / `completeJob` / `failJob` / `trimTerminalJobs` / `deleteTerminalJob` / `clearSessionQueue` / `getNextQueuedJob` / `getPendingCount` (`[queue-store.ts]`): Pure helpers and `chrome.storage.session` wrappers for the FIFO session queue (`ytAiSessionQueue`).
-- `extractVideoIdFromUrl` / `getThumbnailUrl` (`[youtube-url.ts]`): Parses YouTube watch/Shorts/`youtu.be` URLs and derives `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` thumbnails at render time.
+- `MIN_SAVED_SUMMARIES_LIMIT` / `MAX_SAVED_SUMMARIES_LIMIT` / `DEFAULT_SETTINGS` / `SETTINGS_STORAGE_KEY` / `clampMaxSavedSummaries` / `getSettings` / `saveSettings` (`[storage.ts]`): Manages `ExtensionSettings` (`useBuiltInAI: false`, `maxSavedSummaries: 100`, clamped to integer `1..500`) in `chrome.storage.sync` (`ytAiExtensionSettings`).
+- `SESSION_QUEUE_STORAGE_KEY` / `EMPTY_SESSION_QUEUE` / `getSessionQueue` / `enqueueJob` / `activateJob` / `markJobStage` / `completeJob` / `failJob` / `trimTerminalJobs` / `deleteTerminalJob` / `clearSessionQueue` / `getNextQueuedJob` / `getPendingCount` (`[queue-store.ts]`): Pure helpers and `chrome.storage.session` wrappers for the FIFO session queue (`ytAiSessionQueue`).
+- `ParsedYouTubeUrl` / `extractVideoIdFromUrl` / `getThumbnailUrl` (`[youtube-url.ts]`): Parses YouTube watch/Shorts/`youtu.be` URLs and derives `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` thumbnails at render time.
 - Domain & messaging types (`[types.ts]`): `IntentType`, `OutputLang`, `VerdictType`, `VideoMetadata`, `TimestampBullet`, `TranscriptSegment`, `JobStage`, `FallbackInfo`, `AnalysisResult`, `QueueJob`, `SessionQueueState`, `EnqueueStatus`, `ExtensionSettings`, and `ExtensionMessage`.
 
 ## Invariants
