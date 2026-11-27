@@ -67,6 +67,11 @@ export interface SessionQueueState {
 
 export type EnqueueStatus = "queued" | "duplicate-queued" | "duplicate-ready";
 
+export interface AddToYouTubeQueueResponse {
+  ok: boolean;
+  error?: string;
+}
+
 export interface ExtensionSettings {
   useBuiltInAI: boolean;
   maxSavedSummaries: number;
@@ -77,6 +82,7 @@ export type ExtensionMessage =
   | { type: "ENQUEUE_VIDEO"; video: VideoMetadata }
   | { type: "QUEUE_TOAST"; status: EnqueueStatus; title: string }
   | { type: "GET_VIDEO_METADATA"; videoId: string }
+  | { type: "ADD_TO_YOUTUBE_QUEUE"; videoId: string }
   | { type: "DELETE_JOB"; jobId: string }
   | { type: "CLEAR_SESSION_QUEUE" }
   | { type: "RESET_SESSION_QUEUE" }

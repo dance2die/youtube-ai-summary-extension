@@ -28,10 +28,23 @@ type TabActivatedListener = (activeInfo: {
   windowId: number;
 }) => void;
 
+type TabUpdatedListener = (
+  tabId: number,
+  changeInfo: { status?: string; url?: string },
+  tab: { id?: number; url?: string; windowId?: number },
+) => void;
+
 interface TabsMockOptions {
   activeTabId: number;
-  zoomByTab: Record<number, number>;
+  zoomByTab?: Record<number, number>;
   defaultZoomByTab?: Record<number, number>;
+  urlByTab?: Record<number, string | undefined>;
+  windowId?: number;
+  sendMessage?: (
+    tabId: number,
+    message: unknown,
+    options?: { frameId?: number },
+  ) => Promise<unknown>;
 }
 
 const originalChrome = Object.getOwnPropertyDescriptor(globalThis, "chrome");
@@ -45,7 +58,13 @@ let container: HTMLDivElement | undefined;
 let storageListeners: Set<StorageChangeListener> = new Set();
 let zoomChangeListeners: Set<ZoomChangeListener> = new Set();
 let tabActivatedListeners: Set<TabActivatedListener> = new Set();
+let tabUpdatedListeners: Set<TabUpdatedListener> = new Set();
 let sentMessages: unknown[] = [];
+let tabSentMessages: Array<{
+  tabId: number;
+  message: unknown;
+  options?: { frameId?: number };
+}> = [];
 let openOptionsPageCalls = 0;
 
 function makeVideo(id: string, title = `Video ${id}`): VideoMetadata {
@@ -103,21 +122,46 @@ function setupChromeMock(
   storageListeners = new Set();
   zoomChangeListeners = new Set();
   tabActivatedListeners = new Set();
+  tabUpdatedListeners = new Set();
   sentMessages = [];
+  tabSentMessages = [];
   openOptionsPageCalls = 0;
 
   let currentState = initialState;
   const zoomByTab = { ...(tabsOptions?.zoomByTab ?? {}) };
   const defaultZoomByTab = { ...(tabsOptions?.defaultZoomByTab ?? {}) };
+  const urlByTab: Record<number, string | undefined> = {
+    ...(tabsOptions?.urlByTab ?? {}),
+  };
+  const currentWindowId = tabsOptions?.windowId ?? 1;
   let activeTabId = tabsOptions?.activeTabId ?? 1;
 
   const tabsMock = tabsOptions
     ? {
-        query: mock(async () => [{ id: activeTabId }]),
+        query: mock(async () => [
+          {
+            id: activeTabId,
+            url: urlByTab[activeTabId],
+            windowId: currentWindowId,
+          },
+        ]),
         getZoom: mock(async (tabId?: number) => zoomByTab[tabId ?? activeTabId] ?? 1),
         getZoomSettings: mock(async (tabId?: number) => ({
           defaultZoomFactor: defaultZoomByTab[tabId ?? activeTabId] ?? 1,
         })),
+        sendMessage: mock(
+          async (
+            tabId: number,
+            message: unknown,
+            options?: { frameId?: number },
+          ) => {
+            tabSentMessages.push({ tabId, message, options });
+            if (tabsOptions.sendMessage) {
+              return tabsOptions.sendMessage(tabId, message, options);
+            }
+            return { ok: true };
+          },
+        ),
         onZoomChange: {
           addListener: mock((listener: ZoomChangeListener) => {
             zoomChangeListeners.add(listener);
@@ -132,6 +176,14 @@ function setupChromeMock(
           }),
           removeListener: mock((listener: TabActivatedListener) => {
             tabActivatedListeners.delete(listener);
+          }),
+        },
+        onUpdated: {
+          addListener: mock((listener: TabUpdatedListener) => {
+            tabUpdatedListeners.add(listener);
+          }),
+          removeListener: mock((listener: TabUpdatedListener) => {
+            tabUpdatedListeners.delete(listener);
           }),
         },
       }
@@ -190,10 +242,30 @@ function setupChromeMock(
         listener({ tabId, oldZoomFactor, newZoomFactor });
       }
     },
-    emitTabActivated(tabId: number) {
-      activeTabId = tabId;
+    emitTabActivated(tabId: number, windowId = currentWindowId) {
+      if (windowId === currentWindowId) {
+        activeTabId = tabId;
+      }
       for (const listener of tabActivatedListeners) {
-        listener({ tabId, windowId: 1 });
+        listener({ tabId, windowId });
+      }
+    },
+    emitTabUpdated(
+      tabId: number,
+      changeInfo: { status?: string; url?: string },
+      tabUrl?: string,
+    ) {
+      if ("url" in changeInfo) {
+        urlByTab[tabId] = changeInfo.url;
+      } else if (arguments.length >= 3) {
+        urlByTab[tabId] = tabUrl;
+      }
+      for (const listener of tabUpdatedListeners) {
+        listener(tabId, changeInfo, {
+          id: tabId,
+          url: urlByTab[tabId],
+          windowId: currentWindowId,
+        });
       }
     },
   };
@@ -229,8 +301,10 @@ afterEach(async () => {
   storageListeners.clear();
   zoomChangeListeners.clear();
   tabActivatedListeners.clear();
+  tabUpdatedListeners.clear();
   document.documentElement.style.fontSize = "";
   sentMessages = [];
+  tabSentMessages = [];
   openOptionsPageCalls = 0;
 
   if (originalChrome) {
@@ -935,5 +1009,466 @@ describe("SidePanelApp", () => {
     expect(stickyWrapper?.style.top).toMatch(/^0(px)?$/);
     expect(strip?.style.position).not.toBe("sticky");
     expect(strip?.style.top).not.toBe("47px");
+  });
+
+  it("places 'Add to queue' directly above 'Open on YouTube ↗' in a right-aligned column and enables it on www.youtube.com", async () => {
+    const v1 = makeVideo("vid-queue-1", "Queue Placement Video");
+    const readyJob = makeJob({
+      jobId: "ready-1",
+      video: v1,
+      stage: "ready",
+      enqueuedAt: 1000,
+      result: makeResult(v1),
+    });
+
+    await renderSidePanel(
+      { activeJobId: null, jobs: [readyJob] },
+      {
+        activeTabId: 10,
+        urlByTab: { 10: "https://www.youtube.com/" },
+      },
+    );
+
+    const card = container?.querySelector(
+      "[data-testid='job-item-ready-1']",
+    ) as HTMLElement | null;
+    await act(async () => {
+      card?.click();
+    });
+
+    const detail = container?.querySelector("[data-testid='detail-view']");
+    const queueBtn = detail?.querySelector(
+      "[data-testid='add-to-youtube-queue-button']",
+    ) as HTMLButtonElement | null;
+    const ytLink = detail?.querySelector("a") as HTMLAnchorElement | null;
+
+    expect(queueBtn).not.toBeNull();
+    expect(ytLink).not.toBeNull();
+    expect(queueBtn?.textContent).toBe("Add to queue");
+    expect(queueBtn?.disabled).toBe(false);
+    expect(queueBtn?.getAttribute("aria-busy")).toBe("false");
+    expect(queueBtn?.getAttribute("title")).toBe("Add to YouTube watch queue");
+
+    const actionColumn = queueBtn?.parentElement as HTMLElement | null;
+    expect(actionColumn).not.toBeNull();
+    expect(actionColumn).toBe(ytLink?.parentElement ?? null);
+    expect(actionColumn?.style.flexDirection).toBe("column");
+    expect(actionColumn?.style.alignItems).toBe("flex-end");
+    expect(actionColumn?.style.marginLeft).toBe("auto");
+    expect(actionColumn?.children[0]).toBe(queueBtn ?? undefined);
+    expect(actionColumn?.children[1]).toBe(ytLink ?? undefined);
+  });
+
+  it("gates 'Add to queue' by active desktop YouTube tab and reacts to onActivated and onUpdated", async () => {
+    const v1 = makeVideo("vid-gate", "Tab Gating Video");
+    const readyJob = makeJob({
+      jobId: "ready-1",
+      video: v1,
+      stage: "ready",
+      enqueuedAt: 1000,
+      result: makeResult(v1),
+    });
+
+    const controls = await renderSidePanel(
+      { activeJobId: null, jobs: [readyJob] },
+      {
+        activeTabId: 10,
+        windowId: 1,
+        urlByTab: {
+          10: "https://studio.youtube.com/channel/UC123",
+          20: "https://www.youtube.com/watch?v=abc123",
+          30: undefined,
+        },
+      },
+    );
+
+    const card = container?.querySelector(
+      "[data-testid='job-item-ready-1']",
+    ) as HTMLElement | null;
+    await act(async () => {
+      card?.click();
+    });
+
+    const getQueueBtn = () =>
+      container?.querySelector(
+        "[data-testid='add-to-youtube-queue-button']",
+      ) as HTMLButtonElement | null;
+
+    // Excluded subdomain (studio.youtube.com) -> disabled with tooltip
+    expect(getQueueBtn()?.disabled).toBe(true);
+    expect(getQueueBtn()?.getAttribute("title")).toBe(
+      "Switch to a YouTube tab to add to queue",
+    );
+
+    // Switch to www.youtube.com tab -> immediately enabled
+    await act(async () => {
+      controls.emitTabActivated(20, 1);
+    });
+    expect(getQueueBtn()?.disabled).toBe(false);
+    expect(getQueueBtn()?.getAttribute("title")).toBe(
+      "Add to YouTube watch queue",
+    );
+
+    // Tab activation in another window is ignored
+    await act(async () => {
+      controls.emitTabActivated(30, 999);
+    });
+    expect(getQueueBtn()?.disabled).toBe(false);
+
+    // Navigating away from YouTube -> status: "loading" with undefined url immediately disables
+    await act(async () => {
+      controls.emitTabUpdated(20, { status: "loading" }, undefined);
+    });
+    expect(getQueueBtn()?.disabled).toBe(true);
+    expect(getQueueBtn()?.getAttribute("title")).toBe(
+      "Switch to a YouTube tab to add to queue",
+    );
+
+    // Navigating back to youtube.com re-enables
+    await act(async () => {
+      controls.emitTabUpdated(20, {
+        status: "loading",
+        url: "https://youtube.com/results?search_query=ai",
+      });
+    });
+    expect(getQueueBtn()?.disabled).toBe(false);
+
+    // Unmount cleans up tab listeners
+    await act(async () => {
+      root?.unmount();
+    });
+    root = undefined;
+    expect(tabActivatedListeners.size).toBe(0);
+    expect(tabUpdatedListeners.size).toBe(0);
+  });
+
+  it("transitions 'Add to queue' -> 'Adding…' -> 'Added ✓' -> 'Add to queue' and cancels reset timer on re-click", async () => {
+    const originalSetTimeout = globalThis.setTimeout;
+    const originalClearTimeout = globalThis.clearTimeout;
+    const pendingTimers = new Map<number, { fn: () => void; delay: number }>();
+    let nextTimerId = 1000;
+
+    globalThis.setTimeout = ((fn: TimerHandler, delay?: number) => {
+      const id = nextTimerId++;
+      if (typeof fn === "function") {
+        pendingTimers.set(id, { fn: fn as () => void, delay: delay ?? 0 });
+      }
+      return id as unknown as ReturnType<typeof setTimeout>;
+    }) as unknown as typeof setTimeout;
+    globalThis.clearTimeout = ((id?: ReturnType<typeof setTimeout>) => {
+      pendingTimers.delete(id as unknown as number);
+    }) as typeof clearTimeout;
+
+    try {
+      const resolvers: Array<(res: unknown) => void> = [];
+      const v1 = makeVideo("vid-flow", "Flow Video");
+      const readyJob = makeJob({
+        jobId: "ready-1",
+        video: v1,
+        stage: "ready",
+        enqueuedAt: 1000,
+        result: makeResult(v1),
+      });
+
+      await renderSidePanel(
+        { activeJobId: null, jobs: [readyJob] },
+        {
+          activeTabId: 42,
+          urlByTab: { 42: "https://www.youtube.com/" },
+          sendMessage: () =>
+            new Promise((resolve) => {
+              resolvers.push(resolve);
+            }),
+        },
+      );
+
+      const card = container?.querySelector(
+        "[data-testid='job-item-ready-1']",
+      ) as HTMLElement | null;
+      await act(async () => {
+        card?.click();
+      });
+
+      const getQueueBtn = () =>
+        container?.querySelector(
+          "[data-testid='add-to-youtube-queue-button']",
+        ) as HTMLButtonElement | null;
+
+      // 1st click -> Adding…
+      await act(async () => {
+        getQueueBtn()?.click();
+      });
+      expect(getQueueBtn()?.textContent).toBe("Adding…");
+      expect(getQueueBtn()?.disabled).toBe(true);
+      expect(getQueueBtn()?.getAttribute("aria-busy")).toBe("true");
+      expect(tabSentMessages).toEqual([
+        {
+          tabId: 42,
+          message: { type: "ADD_TO_YOUTUBE_QUEUE", videoId: "vid-flow" },
+          options: { frameId: 0 },
+        },
+      ]);
+
+      // Resolve 1st click -> Added ✓ and schedules 2000ms reset timer
+      await act(async () => {
+        resolvers.shift()?.({ ok: true });
+      });
+      expect(getQueueBtn()?.textContent).toBe("Added ✓");
+      expect(getQueueBtn()?.disabled).toBe(false);
+      expect(getQueueBtn()?.getAttribute("aria-busy")).toBe("false");
+      const firstTimerEntry = Array.from(pendingTimers.entries()).find(
+        ([, t]) => t.delay === 2000,
+      );
+      expect(firstTimerEntry).toBeDefined();
+
+      // Re-click during "Added ✓" cancels the prior 2000ms timer and enters "Adding…"
+      await act(async () => {
+        getQueueBtn()?.click();
+      });
+      expect(pendingTimers.has(firstTimerEntry![0])).toBe(false);
+      expect(getQueueBtn()?.textContent).toBe("Adding…");
+      expect(getQueueBtn()?.disabled).toBe(true);
+
+      // Resolve 2nd click -> Added ✓, then firing the 2000ms timer resets to "Add to queue"
+      await act(async () => {
+        resolvers.shift()?.({ ok: true });
+      });
+      expect(getQueueBtn()?.textContent).toBe("Added ✓");
+      const secondTimerEntry = Array.from(pendingTimers.entries()).find(
+        ([, t]) => t.delay === 2000,
+      );
+      expect(secondTimerEntry).toBeDefined();
+
+      await act(async () => {
+        secondTimerEntry![1].fn();
+      });
+      expect(getQueueBtn()?.textContent).toBe("Add to queue");
+    } finally {
+      globalThis.setTimeout = originalSetTimeout;
+      globalThis.clearTimeout = originalClearTimeout;
+    }
+  });
+
+  it("allows adding YouTube Shorts summaries to the Watch Queue by videoId", async () => {
+    const shortVideo: VideoMetadata = {
+      ...makeVideo("shortXYZ99", "Quick Short"),
+      videoUrl: "https://www.youtube.com/shorts/shortXYZ99",
+      isShorts: true,
+    };
+    const readyJob = makeJob({
+      jobId: "ready-short",
+      video: shortVideo,
+      stage: "ready",
+      enqueuedAt: 1000,
+      result: makeResult(shortVideo),
+    });
+
+    await renderSidePanel(
+      { activeJobId: null, jobs: [readyJob] },
+      {
+        activeTabId: 7,
+        urlByTab: { 7: "https://www.youtube.com/" },
+        sendMessage: async () => ({ ok: true }),
+      },
+    );
+
+    const card = container?.querySelector(
+      "[data-testid='job-item-ready-short']",
+    ) as HTMLElement | null;
+    await act(async () => {
+      card?.click();
+    });
+
+    const queueBtn = container?.querySelector(
+      "[data-testid='add-to-youtube-queue-button']",
+    ) as HTMLButtonElement | null;
+    expect(queueBtn?.disabled).toBe(false);
+
+    await act(async () => {
+      queueBtn?.click();
+    });
+
+    expect(tabSentMessages).toEqual([
+      {
+        tabId: 7,
+        message: { type: "ADD_TO_YOUTUBE_QUEUE", videoId: "shortXYZ99" },
+        options: { frameId: 0 },
+      },
+    ]);
+    expect(queueBtn?.textContent).toBe("Added ✓");
+  });
+
+  it("shows inline alert errors on orphaned content script, malformed response, and bridge failure", async () => {
+    let behavior: "throw" | "malformed" | "error" | "ok" = "throw";
+    const v1 = makeVideo("vid-err", "Error Recovery Video");
+    const readyJob = makeJob({
+      jobId: "ready-1",
+      video: v1,
+      stage: "ready",
+      enqueuedAt: 1000,
+      result: makeResult(v1),
+    });
+
+    await renderSidePanel(
+      { activeJobId: null, jobs: [readyJob] },
+      {
+        activeTabId: 12,
+        urlByTab: { 12: "https://www.youtube.com/watch?v=other" },
+        sendMessage: async () => {
+          if (behavior === "throw") {
+            throw new Error(
+              "Could not establish connection. Receiving end does not exist.",
+            );
+          }
+          if (behavior === "malformed") {
+            return undefined;
+          }
+          if (behavior === "error") {
+            return { ok: false, error: "YouTube page is not ready. Try again." };
+          }
+          return { ok: true };
+        },
+      },
+    );
+
+    const card = container?.querySelector(
+      "[data-testid='job-item-ready-1']",
+    ) as HTMLElement | null;
+    await act(async () => {
+      card?.click();
+    });
+
+    const getQueueBtn = () =>
+      container?.querySelector(
+        "[data-testid='add-to-youtube-queue-button']",
+      ) as HTMLButtonElement | null;
+    const getErrorEl = () =>
+      container?.querySelector(
+        "[data-testid='add-to-queue-error']",
+      ) as HTMLElement | null;
+
+    // 1. Orphaned content script
+    await act(async () => {
+      getQueueBtn()?.click();
+    });
+    expect(getQueueBtn()?.textContent).toBe("Add to queue");
+    expect(getQueueBtn()?.disabled).toBe(false);
+    expect(getErrorEl()?.getAttribute("role")).toBe("alert");
+    expect(getErrorEl()?.textContent).toBe(
+      "YouTube tab isn't ready — reload it and try again.",
+    );
+
+    // 2. Malformed / undefined response
+    behavior = "malformed";
+    await act(async () => {
+      getQueueBtn()?.click();
+    });
+    expect(getErrorEl()?.textContent).toBe(
+      "Could not add video to YouTube queue.",
+    );
+
+    // 3. Explicit error payload from bridge
+    behavior = "error";
+    await act(async () => {
+      getQueueBtn()?.click();
+    });
+    expect(getErrorEl()?.textContent).toBe(
+      "YouTube page is not ready. Try again.",
+    );
+
+    // 4. Retry succeeds and clears error
+    behavior = "ok";
+    await act(async () => {
+      getQueueBtn()?.click();
+    });
+    expect(getQueueBtn()?.textContent).toBe("Added ✓");
+    expect(getErrorEl()).toBeNull();
+  });
+
+  it("resets queue action state and ignores stale in-flight resolutions when switching summaries", async () => {
+    let resolveFirst: ((res: unknown) => void) | undefined;
+    const v1 = makeVideo("vid-one", "Summary One");
+    const v2 = makeVideo("vid-two", "Summary Two");
+
+    await renderSidePanel(
+      {
+        activeJobId: null,
+        jobs: [
+          makeJob({
+            jobId: "ready-1",
+            video: v1,
+            stage: "ready",
+            enqueuedAt: 1000,
+            result: makeResult(v1),
+          }),
+          makeJob({
+            jobId: "ready-2",
+            video: v2,
+            stage: "ready",
+            enqueuedAt: 2000,
+            result: makeResult(v2),
+          }),
+        ],
+      },
+      {
+        activeTabId: 5,
+        urlByTab: { 5: "https://www.youtube.com/" },
+        sendMessage: () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      },
+    );
+
+    // Open summary 1 and start an in-flight add-to-queue request
+    await act(async () => {
+      (
+        container?.querySelector(
+          "[data-testid='job-item-ready-1']",
+        ) as HTMLElement | null
+      )?.click();
+    });
+    await act(async () => {
+      (
+        container?.querySelector(
+          "[data-testid='add-to-youtube-queue-button']",
+        ) as HTMLButtonElement | null
+      )?.click();
+    });
+    expect(
+      container?.querySelector("[data-testid='add-to-youtube-queue-button']")
+        ?.textContent,
+    ).toBe("Adding…");
+
+    // Navigate back and open summary 2
+    await act(async () => {
+      (
+        container?.querySelector(
+          "[data-testid='detail-back-button']",
+        ) as HTMLButtonElement | null
+      )?.click();
+    });
+    await act(async () => {
+      (
+        container?.querySelector(
+          "[data-testid='job-item-ready-2']",
+        ) as HTMLElement | null
+      )?.click();
+    });
+
+    const btnOnTwo = container?.querySelector(
+      "[data-testid='add-to-youtube-queue-button']",
+    ) as HTMLButtonElement | null;
+    expect(btnOnTwo?.textContent).toBe("Add to queue");
+    expect(btnOnTwo?.disabled).toBe(false);
+
+    // Resolving summary 1's stale request must not mutate summary 2's UI
+    await act(async () => {
+      resolveFirst?.({ ok: false, error: "Stale failure" });
+    });
+    expect(btnOnTwo?.textContent).toBe("Add to queue");
+    expect(
+      container?.querySelector("[data-testid='add-to-queue-error']"),
+    ).toBeNull();
   });
 });

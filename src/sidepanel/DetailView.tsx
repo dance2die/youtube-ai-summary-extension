@@ -1,4 +1,5 @@
-import type { QueueJob } from "../shared/types";
+import { useEffect, useRef, useState } from "react";
+import type { AddToYouTubeQueueResponse, QueueJob } from "../shared/types";
 import {
   getDisplayTitle,
   getStageLabel,
@@ -7,11 +8,15 @@ import {
   VideoThumbnail,
 } from "./MasterList";
 
+type QueueActionState = "idle" | "adding" | "added" | "error";
+
 export interface DetailViewProps {
   job: QueueJob;
   pendingJobs: QueueJob[];
   onBack: () => void;
   onOpenOptions: () => void;
+  canAddToYouTubeQueue: boolean;
+  onAddToYouTubeQueue: (videoId: string) => Promise<AddToYouTubeQueueResponse>;
 }
 
 export function DetailView({
@@ -19,7 +24,79 @@ export function DetailView({
   pendingJobs,
   onBack,
   onOpenOptions,
+  canAddToYouTubeQueue,
+  onAddToYouTubeQueue,
 }: DetailViewProps) {
+  const [queueActionState, setQueueActionState] =
+    useState<QueueActionState>("idle");
+  const [queueActionError, setQueueActionError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const actionSeqRef = useRef(0);
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearResetTimer = () => {
+    if (resetTimerRef.current !== null) {
+      clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      actionSeqRef.current += 1;
+      clearResetTimer();
+    };
+  }, []);
+
+  useEffect(() => {
+    actionSeqRef.current += 1;
+    clearResetTimer();
+    setQueueActionState("idle");
+    setQueueActionError(null);
+  }, [job.jobId]);
+
+  const handleAddToQueue = async () => {
+    if (!canAddToYouTubeQueue || queueActionState === "adding") return;
+    clearResetTimer();
+    const seq = ++actionSeqRef.current;
+    setQueueActionState("adding");
+    setQueueActionError(null);
+
+    try {
+      const response = await onAddToYouTubeQueue(job.video.videoId);
+      if (!mountedRef.current || seq !== actionSeqRef.current) return;
+
+      if (response.ok) {
+        setQueueActionState("added");
+        resetTimerRef.current = setTimeout(() => {
+          resetTimerRef.current = null;
+          if (!mountedRef.current || seq !== actionSeqRef.current) return;
+          setQueueActionState("idle");
+        }, 2000);
+      } else {
+        setQueueActionState("error");
+        setQueueActionError(
+          response.error || "Could not add video to YouTube queue.",
+        );
+      }
+    } catch {
+      if (!mountedRef.current || seq !== actionSeqRef.current) return;
+      setQueueActionState("error");
+      setQueueActionError("Could not add video to YouTube queue.");
+    }
+  };
+
+  const isQueueButtonDisabled =
+    !canAddToYouTubeQueue || queueActionState === "adding";
+  const queueButtonLabel =
+    queueActionState === "adding"
+      ? "Adding…"
+      : queueActionState === "added"
+        ? "Added ✓"
+        : "Add to queue";
+
   const result = job.result;
   const activePendingJob =
     pendingJobs.find(
@@ -168,7 +245,7 @@ export function DetailView({
           <div
             style={{
               display: "flex",
-              alignItems: "center",
+              alignItems: "flex-start",
               justifyContent: "space-between",
               flexWrap: "wrap",
               gap: 8,
@@ -177,20 +254,78 @@ export function DetailView({
           >
             {result && <VerdictBadge verdict={result.verdict} />}
 
-            <a
-              href={job.video.videoUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+            <div
               style={{
-                color: "#A8C7FA",
-                fontSize: "0.75rem",
-                fontWeight: 600,
-                textDecoration: "none",
+                display: "flex",
+                flexDirection: "column",
+                alignItems: "flex-end",
+                gap: 6,
+                marginLeft: "auto",
               }}
             >
-              Open on YouTube ↗
-            </a>
+              <button
+                type="button"
+                data-testid="add-to-youtube-queue-button"
+                disabled={isQueueButtonDisabled}
+                aria-busy={queueActionState === "adding"}
+                title={
+                  canAddToYouTubeQueue
+                    ? "Add to YouTube watch queue"
+                    : "Switch to a YouTube tab to add to queue"
+                }
+                onClick={() => {
+                  void handleAddToQueue();
+                }}
+                style={{
+                  background:
+                    queueActionState === "added" ? "#1B3B2B" : "#282A2E",
+                  color:
+                    queueActionState === "added" ? "#6DD58C" : "#E3E3E3",
+                  border:
+                    queueActionState === "added"
+                      ? "1px solid #3C7A57"
+                      : "1px solid #444746",
+                  borderRadius: 8,
+                  padding: "4px 10px",
+                  fontSize: "0.75rem",
+                  fontWeight: 600,
+                  opacity: isQueueButtonDisabled ? 0.5 : 1,
+                  cursor: isQueueButtonDisabled ? "not-allowed" : "pointer",
+                }}
+              >
+                {queueButtonLabel}
+              </button>
+
+              <a
+                href={job.video.videoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{
+                  color: "#A8C7FA",
+                  fontSize: "0.75rem",
+                  fontWeight: 600,
+                  textDecoration: "none",
+                }}
+              >
+                Open on YouTube ↗
+              </a>
+            </div>
           </div>
+
+          {queueActionState === "error" && queueActionError && (
+            <div
+              role="alert"
+              data-testid="add-to-queue-error"
+              style={{
+                marginTop: 6,
+                fontSize: "0.75rem",
+                color: "#F28B82",
+                lineHeight: 1.4,
+              }}
+            >
+              {queueActionError}
+            </div>
+          )}
         </div>
 
         {showFallbackBanner && (

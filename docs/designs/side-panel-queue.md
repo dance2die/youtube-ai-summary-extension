@@ -38,7 +38,7 @@ Today, the extension has three usability gaps that limit it to a developer proto
 * **NG2 — No cross-session persistence:** Queue items and summaries do not persist across browser restarts or feed reloads.
 * **NG3 — No job cancellation or retry controls:** Users cannot cancel a queued/running job or click a retry button on a failed job; terminal (`ready`/`failed`) items can be deleted or cleared, and a failed video can be re-queued from YouTube.
 * **NG4 — No programmatic Side Panel auto-open:** Enqueueing from YouTube never calls `chrome.sidePanel.open()` and there is no auto-open setting.
-* **NG5 — No YouTube Watch Queue integration, Copy action, or clickable thumbnails/timestamps:** Thumbnails and timeline items are non-clickable; no DOM/Polymer native queue automation or `ytai.jump()` seeking (explicitly overriding `requirements.md` R7.4).
+* **NG5 — No YouTube Watch Queue integration, Copy action, or clickable thumbnails/timestamps:** Thumbnails and timeline items are non-clickable; no DOM/Polymer native queue automation or `ytai.jump()` seeking (explicitly overriding `requirements.md` R7.4). *(Partially superseded for Detail view Watch Queue integration by [add-to-youtube-queue.md](./add-to-youtube-queue.md); thumbnails, timestamps, and Copy remain out of scope.)*
 * **NG6 — No separate `Queues` tab:** Queue status and completed summaries share one unified master list.
 * **NG7 — No parallel video analysis:** One job executes at a time.
 * **NG8 — No numeric bait scores or bait meters:** Numeric clickbait scores are removed from both scoring and UI.
@@ -253,7 +253,7 @@ export type EnqueueStatus = "queued" | "duplicate-queued" | "duplicate-ready";
 
 * **Pros:** Clicking a saved video's thumbnail while on `youtube.com` could append it directly to YouTube's miniplayer watch queue.
 * **Cons:** `triggerAddToQueueOnCard` depends on a live DOM video card absent for off-page summaries, requiring MAIN-world Polymer action hooks that break when YouTube changes its DOM.
-* **Reason for Rejection:** Rejected by author: non-clickable thumbnails paired with a plain new-tab link to YouTube eliminate DOM/Polymer coupling.
+* **Reason for Rejection:** Rejected by author: non-clickable thumbnails paired with a plain new-tab link to YouTube eliminate DOM/Polymer coupling. *(Superseded for Detail view Watch Queue integration by [add-to-youtube-queue.md](./add-to-youtube-queue.md), which uses an explicit "Add to queue" button and a card-independent MAIN-world `addToPlaylistCommand` bridge.)*
 
 ### Alternative D: Programmatic Side Panel Auto-Open (`chrome.sidePanel.open()`)
 

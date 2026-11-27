@@ -6,7 +6,13 @@ import {
   getCachedVideoMetadata,
   setCachedVideoTarget,
 } from "../src/content/youtube-dom";
-import type { EnqueueStatus, ExtensionMessage, VideoMetadata } from "../src/shared/types";
+import { requestAddToYouTubeQueue } from "../src/content/youtube-queue-client";
+import type {
+  AddToYouTubeQueueResponse,
+  EnqueueStatus,
+  ExtensionMessage,
+  VideoMetadata,
+} from "../src/shared/types";
 
 let hoverTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -105,6 +111,15 @@ export default defineContentScript({
       if (message.type === "GET_VIDEO_METADATA") {
         sendResponse({ video: findVideoMetadataById(message.videoId) });
         return;
+      }
+      if (message.type === "ADD_TO_YOUTUBE_QUEUE") {
+        requestAddToYouTubeQueue(message.videoId).then(sendResponse, () =>
+          sendResponse({
+            ok: false,
+            error: "Could not add video to YouTube queue.",
+          } satisfies AddToYouTubeQueueResponse),
+        );
+        return true;
       }
     });
   },

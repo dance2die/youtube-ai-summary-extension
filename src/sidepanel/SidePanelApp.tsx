@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { AddToYouTubeQueueResponse, ExtensionMessage } from "../shared/types";
 import { DetailView } from "./DetailView";
 import { isPendingStage, MasterList } from "./MasterList";
+import { useActiveYouTubeTab } from "./useActiveYouTubeTab";
 import { useSessionQueue } from "./useSessionQueue";
 import { useTabZoom } from "./useTabZoom";
 
 export function SidePanelApp() {
   useTabZoom();
+  const { tabId, isYouTubeTab } = useActiveYouTubeTab();
   const { queue, deleteJob, clearAll } = useSessionQueue();
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
 
@@ -57,6 +60,59 @@ export function SidePanelApp() {
     }
   }, []);
 
+  const handleAddToYouTubeQueue = useCallback(
+    async (videoId: string): Promise<AddToYouTubeQueueResponse> => {
+      if (!isYouTubeTab || tabId === null) {
+        return {
+          ok: false,
+          error: "Switch to a YouTube tab to add to queue.",
+        };
+      }
+      if (typeof chrome === "undefined" || !chrome.tabs?.sendMessage) {
+        return {
+          ok: false,
+          error: "YouTube tab isn't ready — reload it and try again.",
+        };
+      }
+      try {
+        const response = (await chrome.tabs.sendMessage(
+          tabId,
+          { type: "ADD_TO_YOUTUBE_QUEUE", videoId } satisfies ExtensionMessage,
+          { frameId: 0 },
+        )) as unknown;
+
+        if (
+          response &&
+          typeof response === "object" &&
+          typeof (response as AddToYouTubeQueueResponse).ok === "boolean"
+        ) {
+          const typed = response as AddToYouTubeQueueResponse;
+          if (typed.ok) {
+            return { ok: true };
+          }
+          return {
+            ok: false,
+            error:
+              typeof typed.error === "string" && typed.error.trim().length > 0
+                ? typed.error.trim()
+                : "Could not add video to YouTube queue.",
+          };
+        }
+
+        return {
+          ok: false,
+          error: "Could not add video to YouTube queue.",
+        };
+      } catch {
+        return {
+          ok: false,
+          error: "YouTube tab isn't ready — reload it and try again.",
+        };
+      }
+    },
+    [isYouTubeTab, tabId],
+  );
+
   return (
     <div
       style={{
@@ -74,6 +130,8 @@ export function SidePanelApp() {
           pendingJobs={pendingJobs}
           onBack={() => setSelectedJobId(null)}
           onOpenOptions={handleOpenOptions}
+          canAddToYouTubeQueue={isYouTubeTab && tabId !== null}
+          onAddToYouTubeQueue={handleAddToYouTubeQueue}
         />
       ) : (
         <>

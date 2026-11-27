@@ -51,3 +51,27 @@ export function extractVideoIdFromUrl(rawUrl: string): ParsedYouTubeUrl | null {
 export function getThumbnailUrl(videoId: string): string {
   return `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
 }
+
+const YOUTUBE_VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Validates a YouTube video ID before passing it to DOM queries or MAIN-world commands.
+ */
+export function isValidYouTubeVideoId(videoId: string): boolean {
+  return typeof videoId === "string" && YOUTUBE_VIDEO_ID_PATTERN.test(videoId);
+}
+
+/**
+ * Returns true only for desktop YouTube tabs (www.youtube.com / youtube.com)
+ * that host `<ytd-app>` and support the native miniplayer Watch Queue.
+ */
+export function isYouTubeWatchQueueTabUrl(rawUrl: string | undefined): boolean {
+  if (!rawUrl) return false;
+  try {
+    const url = new URL(rawUrl);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return false;
+    return url.hostname === "www.youtube.com" || url.hostname === "youtube.com";
+  } catch {
+    return false;
+  }
+}
