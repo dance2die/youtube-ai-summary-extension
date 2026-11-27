@@ -34,6 +34,11 @@ export async function checkBuiltInAIAvailability(): Promise<BuiltInAIStatus> {
   return "unavailable";
 }
 
+export interface BuiltInAISynthesisResult {
+  text: string | null;
+  reason?: string;
+}
+
 /**
  * Synthesizes a concise 1-2 sentence Direct Answer using Chrome/Edge Built-in AI (REQ-4.3).
  */
@@ -42,9 +47,17 @@ export async function synthesizeWithBuiltInAI(params: {
   transcriptSnippet: string;
   intent: IntentType;
   outputLang: OutputLang;
-}): Promise<string | null> {
+}): Promise<BuiltInAISynthesisResult> {
   const status = await checkBuiltInAIAvailability();
-  if (status !== "available") return null;
+  if (status === "unavailable") {
+    return { text: null, reason: "Browser Prompt API unavailable" };
+  }
+  if (status === "downloadable") {
+    return { text: null, reason: "Browser model download required" };
+  }
+  if (status === "downloading") {
+    return { text: null, reason: "Browser model downloading" };
+  }
 
   let session: LanguageModelSession | null = null;
   try {
@@ -63,7 +76,9 @@ export async function synthesizeWithBuiltInAI(params: {
       session = await g.ai.languageModel.create({ systemPrompt });
     }
 
-    if (!session) return null;
+    if (!session) {
+      return { text: null, reason: "Browser Prompt API unavailable" };
+    }
 
     const taskInstruction =
       params.intent === "answer"
@@ -80,10 +95,17 @@ export async function synthesizeWithBuiltInAI(params: {
 
     const prompt = `${taskInstruction}\n\nTitle: ${params.title}\nTranscript Excerpt:\n${params.transcriptSnippet.slice(0, 2200)}`;
     const response = await session.prompt(prompt);
-    return response.trim() || null;
+    const trimmed = response.trim();
+    if (!trimmed) {
+      return { text: null, reason: "Browser Prompt API returned an empty response" };
+    }
+    return { text: trimmed };
   } catch (err) {
     console.warn("[YT-AI] Built-in AI synthesis failed, using extractive fallback:", err);
-    return null;
+    return {
+      text: null,
+      reason: err instanceof Error ? err.message : String(err),
+    };
   } finally {
     session?.destroy?.();
   }

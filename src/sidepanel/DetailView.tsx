@@ -1,0 +1,319 @@
+import type { QueueJob } from "../shared/types";
+import {
+  getStageLabel,
+  hasFallback,
+  VerdictBadge,
+  VideoThumbnail,
+} from "./MasterList";
+
+export interface DetailViewProps {
+  job: QueueJob;
+  pendingJobs: QueueJob[];
+  onBack: () => void;
+  onOpenOptions: () => void;
+}
+
+export function DetailView({
+  job,
+  pendingJobs,
+  onBack,
+  onOpenOptions,
+}: DetailViewProps) {
+  const result = job.result;
+  const activePendingJob =
+    pendingJobs.find(
+      (item) => item.stage === "fetching" || item.stage === "analyzing",
+    ) ?? pendingJobs[0];
+  const queuedOnlyCount = pendingJobs.filter(
+    (item) => item.stage === "queued",
+  ).length;
+  const showFallbackBanner = hasFallback(result);
+  const fallbackReasons = result?.fallback?.reasons ?? [];
+
+  return (
+    <div
+      data-testid="detail-view"
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        minHeight: "100vh",
+      }}
+    >
+      <header
+        style={{
+          position: "sticky",
+          top: 0,
+          zIndex: 20,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 8,
+          padding: "10px 12px",
+          backgroundColor: "#131314",
+          borderBottom: "1px solid #444746",
+        }}
+      >
+        <button
+          type="button"
+          data-testid="detail-back-button"
+          onClick={onBack}
+          style={{
+            background: "#282A2E",
+            color: "#E3E3E3",
+            border: "1px solid #444746",
+            borderRadius: 8,
+            padding: "5px 10px",
+            fontSize: 12,
+            fontWeight: 600,
+            cursor: "pointer",
+          }}
+        >
+          ← Back
+        </button>
+
+        <button
+          type="button"
+          data-testid="open-options-button"
+          aria-label="Settings"
+          title="Settings"
+          onClick={onOpenOptions}
+          style={{
+            background: "transparent",
+            border: "1px solid #444746",
+            borderRadius: 8,
+            color: "#E3E3E3",
+            cursor: "pointer",
+            padding: "4px 8px",
+            fontSize: 14,
+          }}
+        >
+          ⚙️
+        </button>
+      </header>
+
+      {pendingJobs.length > 0 && activePendingJob && (
+        <button
+          type="button"
+          data-testid="background-queue-strip"
+          onClick={onBack}
+          style={{
+            position: "sticky",
+            top: 47,
+            zIndex: 15,
+            width: "100%",
+            textAlign: "left",
+            backgroundColor: "#1E2A4A",
+            color: "#D3E3FD",
+            border: "none",
+            borderBottom: "1px solid #444746",
+            padding: "8px 12px",
+            fontSize: 12,
+            cursor: "pointer",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <span
+            style={{
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            ⏳ {getStageLabel(activePendingJob.stage)} · {activePendingJob.video.title}
+          </span>
+          {queuedOnlyCount > 0 && (
+            <span style={{ flexShrink: 0, fontWeight: 600 }}>
+              +{queuedOnlyCount} queued
+            </span>
+          )}
+        </button>
+      )}
+
+      <main
+        style={{
+          padding: 12,
+          display: "flex",
+          flexDirection: "column",
+          gap: 12,
+        }}
+      >
+        <VideoThumbnail
+          videoId={job.video.videoId}
+          title={job.video.title}
+          width="100%"
+          height={180}
+        />
+
+        <div>
+          <h1
+            style={{
+              margin: 0,
+              fontSize: 15,
+              fontWeight: 600,
+              lineHeight: 1.4,
+              color: "#E3E3E3",
+            }}
+          >
+            {job.video.title}
+          </h1>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 8,
+              marginTop: 8,
+            }}
+          >
+            {result && <VerdictBadge verdict={result.verdict} />}
+
+            <a
+              href={job.video.videoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                color: "#A8C7FA",
+                fontSize: 12,
+                fontWeight: 600,
+                textDecoration: "none",
+              }}
+            >
+              Open on YouTube ↗
+            </a>
+          </div>
+        </div>
+
+        {showFallbackBanner && (
+          <div
+            data-testid="fallback-banner"
+            style={{
+              backgroundColor: "#2C240E",
+              border: "1px solid #5C4B16",
+              borderRadius: 10,
+              padding: "10px 12px",
+              fontSize: 12,
+              color: "#FDE293",
+            }}
+          >
+            <div style={{ fontWeight: 600, marginBottom: 4 }}>
+              Fallback mode used
+            </div>
+            {fallbackReasons.length > 0 ? (
+              <ul style={{ margin: 0, paddingLeft: 18 }}>
+                {fallbackReasons.map((reason, index) => (
+                  <li key={`${reason}-${index}`}>{reason}</li>
+                ))}
+              </ul>
+            ) : (
+              <div>Local extractive or heuristic fallback was used for this summary.</div>
+            )}
+          </div>
+        )}
+
+        {result && (
+          <section
+            style={{
+              backgroundColor: "#1E1F22",
+              border: "1px solid #444746",
+              borderRadius: 12,
+              padding: 12,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+                color: "#A8C7FA",
+                marginBottom: 6,
+              }}
+            >
+              Summary
+            </div>
+            <p
+              style={{
+                margin: 0,
+                fontSize: 13,
+                lineHeight: 1.55,
+                color: "#E3E3E3",
+                whiteSpace: "pre-wrap",
+              }}
+            >
+              {result.directAnswer}
+            </p>
+          </section>
+        )}
+
+        {result && result.keyMoments.length > 0 && (
+          <section
+            style={{
+              backgroundColor: "#1E1F22",
+              border: "1px solid #444746",
+              borderRadius: 12,
+              padding: 12,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                textTransform: "uppercase",
+                letterSpacing: "0.04em",
+                color: "#A8C7FA",
+                marginBottom: 8,
+              }}
+            >
+              Timeline
+            </div>
+            <ul
+              data-testid="key-moments-list"
+              style={{
+                listStyle: "none",
+                margin: 0,
+                padding: 0,
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+              }}
+            >
+              {result.keyMoments.map((moment, idx) => (
+                <li
+                  key={`${moment.seconds}-${idx}`}
+                  style={{
+                    display: "flex",
+                    alignItems: "flex-start",
+                    gap: 8,
+                    fontSize: 12,
+                    lineHeight: 1.45,
+                    color: "#E3E3E3",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                      fontSize: 11,
+                      color: "#A8C7FA",
+                      backgroundColor: "#282A2E",
+                      padding: "1px 6px",
+                      borderRadius: 6,
+                      flexShrink: 0,
+                    }}
+                  >
+                    {moment.timeLabel}
+                  </span>
+                  <span>{moment.text}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}

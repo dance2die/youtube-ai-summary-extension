@@ -5,18 +5,33 @@ chrome.runtime.onMessage.addListener(
   (message: ExtensionMessage, _sender, sendResponse) => {
     if (message.type !== "RUN_OFFSCREEN_ANALYSIS") return false;
 
-    analyzeVideoPipeline(
-      message.video,
-      message.settings,
-      message.prefetchedSegments,
-      message.prefetchedChapters,
-    )
+    const jobId = message.jobId;
+
+    analyzeVideoPipeline(message.video, message.settings, (stage) => {
+      try {
+        const maybePromise = chrome.runtime.sendMessage({
+          type: "ANALYSIS_PROGRESS",
+          jobId,
+          stage,
+        } satisfies ExtensionMessage);
+        if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === "function") {
+          void (maybePromise as Promise<unknown>).catch(() => {});
+        }
+      } catch {
+        // Fire-and-forget progress tick
+      }
+    })
       .then((result) => {
-        sendResponse({ type: "ANALYSIS_RESULT", result } satisfies ExtensionMessage);
+        sendResponse({
+          type: "ANALYSIS_RESULT",
+          jobId,
+          result,
+        } satisfies ExtensionMessage);
       })
       .catch((err) => {
         sendResponse({
           type: "ANALYSIS_ERROR",
+          jobId,
           video: message.video,
           error: err instanceof Error ? err.message : String(err),
         } satisfies ExtensionMessage);

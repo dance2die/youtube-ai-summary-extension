@@ -1,0 +1,583 @@
+import { afterEach, describe, expect, it, mock } from "bun:test";
+import { readFileSync } from "node:fs";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { SESSION_QUEUE_STORAGE_KEY } from "../../shared/queue-store";
+import type {
+  AnalysisResult,
+  FallbackInfo,
+  QueueJob,
+  SessionQueueState,
+  VideoMetadata,
+} from "../../shared/types";
+import { SidePanelApp } from "../SidePanelApp";
+
+type StorageChangeListener = (
+  changes: Record<string, { oldValue?: unknown; newValue?: unknown }>,
+) => void;
+
+const originalChrome = Object.getOwnPropertyDescriptor(globalThis, "chrome");
+const originalActEnvironment = Object.getOwnPropertyDescriptor(
+  globalThis,
+  "IS_REACT_ACT_ENVIRONMENT",
+);
+
+let root: Root | undefined;
+let container: HTMLDivElement | undefined;
+let storageListeners: Set<StorageChangeListener> = new Set();
+let sentMessages: unknown[] = [];
+let openOptionsPageCalls = 0;
+
+function makeVideo(id: string, title = `Video ${id}`): VideoMetadata {
+  return {
+    videoId: id,
+    title,
+    channelName: "Test Channel",
+    durationText: "10:00",
+    viewCountText: "10K views",
+    videoUrl: `https://www.youtube.com/watch?v=${id}`,
+    isShorts: false,
+  };
+}
+
+function makeResult(
+  video: VideoMetadata,
+  overrides: Partial<AnalysisResult> = {},
+): AnalysisResult {
+  const defaultFallback: FallbackInfo = {
+    summarySource: "builtin-ai",
+    verdictSource: "open-jev",
+    reasons: [],
+  };
+  return {
+    video,
+    intent: "summary",
+    outputLang: "en",
+    topicTag: "Tech",
+    verdict: "CONFIRMED",
+    baitScore: 3.7,
+    directAnswer: "This video directly explains how local inference works.",
+    keyMoments: [
+      { seconds: 15, timeLabel: "0:15", text: "Introduces the core benchmark" },
+      { seconds: 90, timeLabel: "1:30", text: "Shows the final verdict" },
+    ],
+    usedBuiltInAI: true,
+    fallback: defaultFallback,
+    transcriptSource: "youtube-captions",
+    ...overrides,
+  };
+}
+
+function makeJob(overrides: Partial<QueueJob> & { jobId: string }): QueueJob {
+  const video = overrides.video ?? makeVideo(overrides.jobId);
+  return {
+    video,
+    stage: "queued",
+    enqueuedAt: 1000,
+    ...overrides,
+  };
+}
+
+function setupChromeMock(initialState: SessionQueueState) {
+  storageListeners = new Set();
+  sentMessages = [];
+  openOptionsPageCalls = 0;
+
+  let currentState = initialState;
+
+  const chromeMock = {
+    storage: {
+      session: {
+        get: mock(async (key?: string | string[] | Record<string, unknown> | null) => {
+          if (key === SESSION_QUEUE_STORAGE_KEY) {
+            return { [SESSION_QUEUE_STORAGE_KEY]: currentState };
+          }
+          return { [SESSION_QUEUE_STORAGE_KEY]: currentState };
+        }),
+        onChanged: {
+          addListener: mock((listener: StorageChangeListener) => {
+            storageListeners.add(listener);
+          }),
+          removeListener: mock((listener: StorageChangeListener) => {
+            storageListeners.delete(listener);
+          }),
+        },
+      },
+    },
+    runtime: {
+      sendMessage: mock(async (msg: unknown) => {
+        sentMessages.push(msg);
+        return { ok: true };
+      }),
+      openOptionsPage: mock(() => {
+        openOptionsPageCalls += 1;
+      }),
+    },
+  };
+
+  Object.defineProperty(globalThis, "chrome", {
+    configurable: true,
+    value: chromeMock,
+  });
+
+  return {
+    emitQueueChange(nextState: SessionQueueState) {
+      const oldValue = currentState;
+      currentState = nextState;
+      for (const listener of storageListeners) {
+        listener({
+          [SESSION_QUEUE_STORAGE_KEY]: { oldValue, newValue: nextState },
+        });
+      }
+    },
+  };
+}
+
+async function renderSidePanel(initialState: SessionQueueState) {
+  Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
+    configurable: true,
+    value: true,
+  });
+  const controls = setupChromeMock(initialState);
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  await act(async () => {
+    root?.render(<SidePanelApp />);
+  });
+  return controls;
+}
+
+afterEach(async () => {
+  if (root) {
+    await act(async () => {
+      root?.unmount();
+    });
+  }
+  root = undefined;
+  container?.remove();
+  container = undefined;
+  storageListeners.clear();
+  sentMessages = [];
+  openOptionsPageCalls = 0;
+
+  if (originalChrome) {
+    Object.defineProperty(globalThis, "chrome", originalChrome);
+  } else {
+    Reflect.deleteProperty(globalThis, "chrome");
+  }
+  if (originalActEnvironment) {
+    Object.defineProperty(
+      globalThis,
+      "IS_REACT_ACT_ENVIRONMENT",
+      originalActEnvironment,
+    );
+  } else {
+    Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  }
+});
+
+describe("SidePanelApp", () => {
+  it("sets a device-width viewport in entrypoints/sidepanel/index.html", () => {
+    const html = readFileSync(
+      new URL("../../../entrypoints/sidepanel/index.html", import.meta.url),
+      "utf8",
+    );
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    expect(
+      doc.querySelector('meta[name="viewport"]')?.getAttribute("content"),
+    ).toBe("width=device-width, initial-scale=1");
+  });
+
+  it("renders an empty state when no jobs exist", async () => {
+    await renderSidePanel({ jobs: [], activeJobId: null });
+    expect(container?.textContent).toContain("AI Summaries");
+    expect(container?.textContent).toMatch(/no summaries|queue a youtube video/i);
+  });
+
+  it("orders the unified Master list FIFO by enqueuedAt ascending", async () => {
+    const v1 = makeVideo("vid1", "First Enqueued");
+    const v2 = makeVideo("vid2", "Second Enqueued");
+    const v3 = makeVideo("vid3", "Third Enqueued");
+
+    await renderSidePanel({
+      activeJobId: "job-2",
+      jobs: [
+        makeJob({ jobId: "job-3", video: v3, stage: "queued", enqueuedAt: 3000 }),
+        makeJob({
+          jobId: "job-1",
+          video: v1,
+          stage: "ready",
+          enqueuedAt: 1000,
+          completedAt: 1500,
+          result: makeResult(v1),
+        }),
+        makeJob({ jobId: "job-2", video: v2, stage: "fetching", enqueuedAt: 2000 }),
+      ],
+    });
+
+    const items = Array.from(
+      container?.querySelectorAll("[data-testid^='job-item-']") ?? [],
+    );
+    expect(items.map((el) => el.getAttribute("data-testid"))).toEqual([
+      "job-item-job-1",
+      "job-item-job-2",
+      "job-item-job-3",
+    ]);
+  });
+
+  it("shows live stage text for active/queued jobs with NO delete button", async () => {
+    await renderSidePanel({
+      activeJobId: "job-fetching",
+      jobs: [
+        makeJob({
+          jobId: "job-queued",
+          video: makeVideo("q1", "Queued Video"),
+          stage: "queued",
+          enqueuedAt: 1000,
+        }),
+        makeJob({
+          jobId: "job-fetching",
+          video: makeVideo("f1", "Fetching Video"),
+          stage: "fetching",
+          enqueuedAt: 2000,
+        }),
+        makeJob({
+          jobId: "job-analyzing",
+          video: makeVideo("a1", "Analyzing Video"),
+          stage: "analyzing",
+          enqueuedAt: 3000,
+        }),
+      ],
+    });
+
+    const queuedEl = container?.querySelector("[data-testid='job-item-job-queued']");
+    const fetchingEl = container?.querySelector("[data-testid='job-item-job-fetching']");
+    const analyzingEl = container?.querySelector("[data-testid='job-item-job-analyzing']");
+
+    expect(queuedEl?.textContent).toContain("Queued");
+    expect(fetchingEl?.textContent).toContain("Fetching captions…");
+    expect(analyzingEl?.textContent).toContain("Analyzing…");
+
+    expect(queuedEl?.querySelector("[data-testid^='delete-job-']")).toBeNull();
+    expect(fetchingEl?.querySelector("[data-testid^='delete-job-']")).toBeNull();
+    expect(analyzingEl?.querySelector("[data-testid^='delete-job-']")).toBeNull();
+  });
+
+  it("renders terminal ready/failed cards with non-clickable thumbnail, onError placeholder, verdicts without bait score, fallback badge, failure message, and delete without Detail navigation", async () => {
+    const verdicts = [
+      "CONFIRMED",
+      "EXAGGERATED",
+      "MYTH / CLICKBAIT",
+      "SPOILER",
+    ] as const;
+
+    const readyJobs = verdicts.map((verdict, idx) => {
+      const video = makeVideo(`v${idx}`, `Title ${verdict}`);
+      return makeJob({
+        jobId: `ready-${idx}`,
+        video,
+        stage: "ready",
+        enqueuedAt: 1000 + idx * 100,
+        completedAt: 2000 + idx * 100,
+        result: makeResult(video, {
+          verdict,
+          baitScore: 4.9,
+          fallback:
+            idx === 0
+              ? {
+                  summarySource: "extractive",
+                  verdictSource: "fallback",
+                  reasons: ["Built-in AI disabled in settings"],
+                }
+              : {
+                  summarySource: "builtin-ai",
+                  verdictSource: "open-jev",
+                  reasons: [],
+                },
+        }),
+      });
+    });
+
+    const failedVideo = makeVideo("vfail", "Broken Video");
+    const failedJob = makeJob({
+      jobId: "failed-1",
+      video: failedVideo,
+      stage: "failed",
+      enqueuedAt: 5000,
+      completedAt: 5500,
+      error: "Transcript fetch timed out",
+    });
+
+    await renderSidePanel({
+      activeJobId: null,
+      jobs: [...readyJobs, failedJob],
+    });
+
+    // Verdicts present, no numeric bait score anywhere
+    for (const verdict of verdicts) {
+      expect(container?.textContent).toContain(verdict);
+    }
+    expect(container?.textContent).not.toContain("4.9");
+    expect(container?.textContent).not.toMatch(/bait\s*score/i);
+
+    // Compact fallback badge on fallback job, not on non-fallback job
+    const firstCard = container?.querySelector("[data-testid='job-item-ready-0']");
+    const secondCard = container?.querySelector("[data-testid='job-item-ready-1']");
+    expect(firstCard?.querySelector("[data-testid='fallback-badge']")).not.toBeNull();
+    expect(secondCard?.querySelector("[data-testid='fallback-badge']")).toBeNull();
+
+    // Non-clickable thumbnail using getThumbnailUrl and onError placeholder fallback
+    const thumb = firstCard?.querySelector("img") as HTMLImageElement | null;
+    expect(thumb).not.toBeNull();
+    expect(thumb?.getAttribute("src")).toBe("https://i.ytimg.com/vi/v0/mqdefault.jpg");
+    expect(thumb?.closest("a")).toBeNull();
+    expect(thumb?.closest("button")).toBeNull();
+
+    await act(async () => {
+      thumb?.dispatchEvent(new Event("error"));
+    });
+    expect(firstCard?.querySelector("img")).toBeNull();
+    expect(firstCard?.querySelector("[data-testid='thumbnail-placeholder']")).not.toBeNull();
+
+    // Failed card shows failure message and delete button
+    const failedCard = container?.querySelector("[data-testid='job-item-failed-1']");
+    expect(failedCard?.textContent).toContain("Transcript fetch timed out");
+    expect(failedCard?.querySelector("[data-testid='delete-job-failed-1']")).not.toBeNull();
+
+    // Clicking delete button on ready card sends DELETE_JOB without navigating to Detail
+    const deleteBtn = firstCard?.querySelector(
+      "[data-testid='delete-job-ready-0']",
+    ) as HTMLButtonElement | null;
+    expect(deleteBtn).not.toBeNull();
+    await act(async () => {
+      deleteBtn?.click();
+    });
+
+    expect(sentMessages).toEqual([{ type: "DELETE_JOB", jobId: "ready-0" }]);
+    // Still in Master view (no Back button)
+    expect(container?.querySelector("[data-testid='detail-back-button']")).toBeNull();
+  });
+
+  it("handles sticky header Clear button and ⚙️ options button", async () => {
+    const v1 = makeVideo("v1", "Video 1");
+    await renderSidePanel({
+      activeJobId: null,
+      jobs: [
+        makeJob({
+          jobId: "ready-1",
+          video: v1,
+          stage: "ready",
+          enqueuedAt: 1000,
+          result: makeResult(v1),
+        }),
+      ],
+    });
+
+    const clearBtn = container?.querySelector(
+      "[data-testid='clear-queue-button']",
+    ) as HTMLButtonElement | null;
+    const settingsBtn = container?.querySelector(
+      "[data-testid='open-options-button']",
+    ) as HTMLButtonElement | null;
+
+    expect(clearBtn).not.toBeNull();
+    expect(settingsBtn).not.toBeNull();
+
+    await act(async () => {
+      clearBtn?.click();
+      settingsBtn?.click();
+    });
+
+    expect(sentMessages).toEqual([{ type: "CLEAR_SESSION_QUEUE" }]);
+    expect(openOptionsPageCalls).toBe(1);
+  });
+
+  it("navigates Master -> Detail -> Back and resets to Master if selected job is deleted or cleared", async () => {
+    const v1 = makeVideo("v1", "Detail Target Video");
+    const readyJob = makeJob({
+      jobId: "ready-1",
+      video: v1,
+      stage: "ready",
+      enqueuedAt: 1000,
+      completedAt: 1500,
+      result: makeResult(v1),
+    });
+
+    const { emitQueueChange } = await renderSidePanel({
+      activeJobId: null,
+      jobs: [readyJob],
+    });
+
+    // Click ready card -> Detail view
+    const card = container?.querySelector(
+      "[data-testid='job-item-ready-1']",
+    ) as HTMLElement | null;
+    await act(async () => {
+      card?.click();
+    });
+
+    expect(container?.querySelector("[data-testid='detail-view']")).not.toBeNull();
+    expect(container?.textContent).toContain("Detail Target Video");
+
+    // Click ← Back -> Master view
+    const backBtn = container?.querySelector(
+      "[data-testid='detail-back-button']",
+    ) as HTMLButtonElement | null;
+    expect(backBtn?.textContent).toContain("Back");
+    await act(async () => {
+      backBtn?.click();
+    });
+
+    expect(container?.querySelector("[data-testid='detail-view']")).toBeNull();
+    expect(container?.querySelector("[data-testid='job-item-ready-1']")).not.toBeNull();
+
+    // Navigate back into Detail, then simulate deletion/clear from storage
+    const cardAgain = container?.querySelector(
+      "[data-testid='job-item-ready-1']",
+    ) as HTMLElement | null;
+    await act(async () => {
+      cardAgain?.click();
+    });
+    expect(container?.querySelector("[data-testid='detail-view']")).not.toBeNull();
+
+    await act(async () => {
+      emitQueueChange({ jobs: [], activeJobId: null });
+    });
+
+    expect(container?.querySelector("[data-testid='detail-view']")).toBeNull();
+    expect(container?.textContent).toContain("AI Summaries");
+  });
+
+  it("renders Detail view elements: background-queue strip only when active/queued, non-clickable thumbnail with onError placeholder, Open on YouTube link, verdict badge without bait score, fallback notice banner, directAnswer, and read-only timeline", async () => {
+    const v1 = makeVideo("abc123", "Deep Dive Into Local AI");
+    const readyJob = makeJob({
+      jobId: "ready-1",
+      video: v1,
+      stage: "ready",
+      enqueuedAt: 1000,
+      completedAt: 2000,
+      result: makeResult(v1, {
+        verdict: "EXAGGERATED",
+        baitScore: 4.2,
+        directAnswer: "The benchmark is real but cherry-picks one workload.",
+        fallback: {
+          summarySource: "extractive",
+          verdictSource: "fallback",
+          reasons: [
+            "Built-in AI disabled in settings",
+            "No captions available — metadata fallback used",
+          ],
+        },
+        keyMoments: [
+          { seconds: 10, timeLabel: "0:10", text: "Claims 10x speedup" },
+          { seconds: 75, timeLabel: "1:15", text: "Reveals synthetic test setup" },
+        ],
+      }),
+    });
+
+    const activeJob = makeJob({
+      jobId: "active-2",
+      video: makeVideo("xyz789", "Another Queued Video"),
+      stage: "analyzing",
+      enqueuedAt: 3000,
+    });
+
+    const { emitQueueChange } = await renderSidePanel({
+      activeJobId: "active-2",
+      jobs: [readyJob, activeJob],
+    });
+
+    // Open Detail view
+    const card = container?.querySelector(
+      "[data-testid='job-item-ready-1']",
+    ) as HTMLElement | null;
+    await act(async () => {
+      card?.click();
+    });
+
+    const detail = container?.querySelector("[data-testid='detail-view']");
+    expect(detail).not.toBeNull();
+
+    // Background-queue strip is visible while active/queued jobs exist
+    const strip = detail?.querySelector(
+      "[data-testid='background-queue-strip']",
+    ) as HTMLElement | null;
+    expect(strip).not.toBeNull();
+    expect(strip?.textContent).toContain("Analyzing…");
+    expect(strip?.textContent).toContain("Another Queued Video");
+
+    // Non-clickable thumbnail with onError placeholder
+    const thumb = detail?.querySelector("img") as HTMLImageElement | null;
+    expect(thumb).not.toBeNull();
+    expect(thumb?.getAttribute("src")).toBe("https://i.ytimg.com/vi/abc123/mqdefault.jpg");
+    expect(thumb?.closest("a")).toBeNull();
+    expect(thumb?.closest("button")).toBeNull();
+
+    await act(async () => {
+      thumb?.dispatchEvent(new Event("error"));
+    });
+    expect(detail?.querySelector("img")).toBeNull();
+    expect(detail?.querySelector("[data-testid='thumbnail-placeholder']")).not.toBeNull();
+
+    // Plain "Open on YouTube ↗" link
+    const ytLink = detail?.querySelector("a") as HTMLAnchorElement | null;
+    expect(ytLink).not.toBeNull();
+    expect(ytLink?.textContent).toBe("Open on YouTube ↗");
+    expect(ytLink?.getAttribute("href")).toBe("https://www.youtube.com/watch?v=abc123");
+    expect(ytLink?.getAttribute("target")).toBe("_blank");
+    expect(ytLink?.getAttribute("rel")).toBe("noopener noreferrer");
+
+    // Verdict badge without numeric bait score
+    expect(detail?.textContent).toContain("EXAGGERATED");
+    expect(detail?.textContent).not.toContain("4.2");
+    expect(detail?.textContent).not.toMatch(/bait\s*score/i);
+
+    // Fallback notice banner listing fallback.reasons
+    const banner = detail?.querySelector("[data-testid='fallback-banner']");
+    expect(banner).not.toBeNull();
+    expect(banner?.textContent).toContain("Built-in AI disabled in settings");
+    expect(banner?.textContent).toContain(
+      "No captions available — metadata fallback used",
+    );
+
+    // Summary body (directAnswer)
+    expect(detail?.textContent).toContain(
+      "The benchmark is real but cherry-picks one workload.",
+    );
+
+    // Read-only (non-clickable) timeline list (keyMoments)
+    const timeline = detail?.querySelector("[data-testid='key-moments-list']");
+    expect(timeline).not.toBeNull();
+    expect(timeline?.textContent).toContain("0:10");
+    expect(timeline?.textContent).toContain("Claims 10x speedup");
+    expect(timeline?.textContent).toContain("1:15");
+    expect(timeline?.textContent).toContain("Reveals synthetic test setup");
+    expect(timeline?.querySelectorAll("a").length).toBe(0);
+    expect(timeline?.querySelectorAll("button").length).toBe(0);
+
+    // Clicking background-queue strip navigates back to Master
+    await act(async () => {
+      strip?.click();
+    });
+    expect(container?.querySelector("[data-testid='detail-view']")).toBeNull();
+
+    // Re-enter Detail and finish background job -> strip becomes hidden when idle
+    const cardAgain = container?.querySelector(
+      "[data-testid='job-item-ready-1']",
+    ) as HTMLElement | null;
+    await act(async () => {
+      cardAgain?.click();
+    });
+    expect(
+      container?.querySelector("[data-testid='background-queue-strip']"),
+    ).not.toBeNull();
+
+    await act(async () => {
+      emitQueueChange({ activeJobId: null, jobs: [readyJob] });
+    });
+    expect(
+      container?.querySelector("[data-testid='background-queue-strip']"),
+    ).toBeNull();
+  });
+});

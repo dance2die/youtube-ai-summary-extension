@@ -2,8 +2,7 @@ import { classifyVideo } from "../shared/classifier";
 import type {
   AnalysisResult,
   ExtensionSettings,
-  TimestampBullet,
-  TranscriptSegment,
+  FallbackInfo,
   VideoMetadata,
 } from "../shared/types";
 import { synthesizeWithBuiltInAI } from "./builtin-ai";
@@ -16,61 +15,76 @@ import { scoreWithJev } from "./jev-scorer";
 
 /**
  * Full hybrid analysis pipeline (REQ-3 & REQ-4):
- * Tier 1 Captions & Chapters -> Desert Ant Gist & Extractive -> Optional Built-in AI -> open-jev Verdict/Bait Score.
+ * Tier 1 Captions & Chapters -> Desert Ant Gist & Extractive -> Optional Built-in AI -> open-jev Verdict.
  */
 export async function analyzeVideoPipeline(
   video: VideoMetadata,
   settings: ExtensionSettings,
-  prefetchedSegments?: TranscriptSegment[],
-  prefetchedChapters?: TimestampBullet[],
+  onProgress?: (stage: "fetching" | "analyzing") => void,
 ): Promise<AnalysisResult> {
   const { intent, outputLang } = classifyVideo(video.title, video.isShorts);
 
-  // 1. Tier 1: Use same-origin prefetched captions/chapters if available, else fetch in offscreen
-  let segments = prefetchedSegments;
-  let chapters = prefetchedChapters ?? [];
-  if (!segments || segments.length === 0) {
-    const data = await fetchYouTubeVideoData(video.videoId, outputLang);
-    segments = data.segments ?? [];
-    if (chapters.length === 0) chapters = data.chapters;
-  }
+  // 1. Tier 1: Fetch captions & chapters in offscreen worker
+  onProgress?.("fetching");
+  const data = await fetchYouTubeVideoData(video.videoId, outputLang);
+  const segments = data.segments ?? [];
+  const chapters = data.chapters ?? [];
 
   const transcriptSource =
-    segments && segments.length > 0 ? "youtube-captions" : "metadata-fallback";
+    segments.length > 0 ? "youtube-captions" : "metadata-fallback";
 
-  const fullText = (segments || []).map((s) => s.text).join(" ");
+  const fullText = segments.map((s) => s.text).join(" ");
+  const reasons: string[] = [];
+
+  if (transcriptSource === "metadata-fallback") {
+    reasons.push("No captions available — metadata fallback used");
+  }
 
   // 2. Desert Ant Gist topic tag + Extractive Direct Answer & [MM:SS] Key Moments (or Chapters)
+  onProgress?.("analyzing");
   const [topicTag, extracted] = await Promise.all([
     classifyTopicWithGist(video.title, fullText),
     Promise.resolve(
-      extractAnswerAndKeyMoments(video.title, segments || [], intent, outputLang, chapters),
+      extractAnswerAndKeyMoments(video.title, segments, intent, outputLang, chapters),
     ),
   ]);
 
   let directAnswer = extracted.directAnswer;
-  let usedBuiltInAI = false;
+  let summarySource: FallbackInfo["summarySource"] = "extractive";
 
   // 3. Optional Built-in Browser AI synthesis (Chrome Gemini Nano / Edge Phi-4-mini)
-  if (settings.useBuiltInAI && fullText.length > 0) {
+  if (!settings.useBuiltInAI) {
+    reasons.push("Built-in AI disabled in settings");
+  } else if (fullText.length > 0) {
     const synthesized = await synthesizeWithBuiltInAI({
       title: video.title,
       transcriptSnippet: fullText,
       intent,
       outputLang,
     });
-    if (synthesized) {
-      directAnswer = synthesized;
-      usedBuiltInAI = true;
+    if (synthesized.text) {
+      directAnswer = synthesized.text;
+      summarySource = "builtin-ai";
+    } else if (synthesized.reason) {
+      reasons.push(synthesized.reason);
     }
   }
 
-  // 4. open-jev single-pass Verdict & Bait Score
-  const { verdict, baitScore } = await scoreWithJev(
+  // 4. open-jev single-pass Verdict
+  const { verdict, verdictSource, fallbackReason } = await scoreWithJev(
     video.title,
     directAnswer,
     intent,
   );
+  if (verdictSource === "fallback") {
+    reasons.push(fallbackReason ?? "open-jev fallback verdict used");
+  }
+
+  const fallback: FallbackInfo = {
+    summarySource,
+    verdictSource,
+    reasons,
+  };
 
   return {
     video,
@@ -78,10 +92,11 @@ export async function analyzeVideoPipeline(
     outputLang,
     topicTag,
     verdict,
-    baitScore,
+    baitScore: 0,
     directAnswer,
     keyMoments: extracted.keyMoments,
-    usedBuiltInAI,
+    usedBuiltInAI: fallback.summarySource === "builtin-ai",
+    fallback,
     transcriptSource,
   };
 }
