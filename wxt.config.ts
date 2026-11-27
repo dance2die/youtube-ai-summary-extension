@@ -3,11 +3,14 @@ import { defineConfig } from "wxt";
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
   manifest: {
-    name: "YouTube AI Insight (Text.js + Desert Ant)",
+    name: "YouTube AI Summaries (Side Panel Queue)",
     description:
-      "Context-aware AI Direct Answers, Why-Watch Spoilers, and Summaries rendered in DevTools Console via Text.js",
+      "Queue YouTube videos for on-device AI summaries, key moments, and verdicts in a Chrome/Edge Side Panel",
     version: "1.0.0",
-    permissions: ["contextMenus", "storage", "offscreen", "scripting"],
+    action: {
+      default_title: "YouTube AI Summaries",
+    },
+    permissions: ["contextMenus", "storage", "offscreen", "sidePanel"],
     host_permissions: ["*://*.youtube.com/*"],
     content_security_policy: {
       extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
