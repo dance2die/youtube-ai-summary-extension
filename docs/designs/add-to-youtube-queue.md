@@ -262,7 +262,7 @@ export function isYouTubeWatchQueueTabUrl(rawUrl: string | undefined): boolean {
   * Request: `"yt-ai:add-to-youtube-queue:request"`
   * Response: `"yt-ai:add-to-youtube-queue:response"`
 * **Request correlation, validation & timeout:**
-  * `requestAddToYouTubeQueue(videoId: string, timeoutMs = 3000): Promise<AddToYouTubeQueueResponse>` validates `isValidYouTubeVideoId(videoId)`, generates `requestId = crypto.randomUUID()`, registers a listener on `window` for the response event, dispatches the request `CustomEvent` with `{ requestId, videoId }`, and cleans up both listener and timeout timer on resolution or timeout.
+  * `requestAddToYouTubeQueue(videoId: string, timeoutMs = 3000, targetWindow: Window = window): Promise<AddToYouTubeQueueResponse>` (the optional `targetWindow` exists for testability) validates `isValidYouTubeVideoId(videoId)`, generates `requestId = crypto.randomUUID()`, registers a listener on `window` for the response event, dispatches the request `CustomEvent` with `{ requestId, videoId }`, and cleans up both listener and timeout timer on resolution or timeout.
   * **Strict response normalization:** Only accept `event instanceof CustomEvent` where `detail` is a non-null object with `detail.requestId === requestId`. If `detail.ok === true`, resolve `{ ok: true }`. Otherwise, resolve `{ ok: false, error }` where `error` is `typeof detail.error === "string" && detail.error.trim().length > 0 ? detail.error.trim().slice(0, 200) : "Could not add video to YouTube queue."`.
   * On timeout, resolve `{ ok: false, error: "YouTube queue bridge timed out. Reload the tab and try again." }`.
 * **Security boundary:** The MAIN-world bridge has zero `chrome.*` access; the isolated content script only trusts responses matching its in-flight `requestId` and returns normalized `{ ok, error }` payloads.
@@ -305,7 +305,7 @@ In `entrypoints/youtube.content.ts`, inside `chrome.runtime.onMessage.addListene
   onAddToYouTubeQueue: (videoId: string) => Promise<AddToYouTubeQueueResponse>;
   ```
 * **Layout directly above `"Open on YouTube ↗"`:**
-  * In the metadata/actions row below the video title (`DetailView.tsx` lines 168–193), keep `<VerdictBadge />` on the left (`alignItems: "flex-start"`) and group the right-side actions in a vertical flex column (`display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, marginLeft: "auto"`):
+  * In the metadata/actions row below the video title (`DetailView.tsx`, the row containing `<VerdictBadge />` and the action links), keep `<VerdictBadge />` on the left (`alignItems: "flex-start"`) and group the right-side actions in a vertical flex column (`display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, marginLeft: "auto"`):
     1. **`"Add to queue"` button** (`data-testid="add-to-youtube-queue-button"`):
        * **Disabled when `!canAddToYouTubeQueue || queueActionState === "adding"`**.
        * `aria-busy={queueActionState === "adding"}`.

@@ -191,6 +191,7 @@ export type EnqueueStatus = "queued" | "duplicate-queued" | "duplicate-ready";
    * `ANALYSIS_PROGRESS`: `{ type: "ANALYSIS_PROGRESS"; jobId: string; stage: "fetching" | "analyzing" }` (fire-and-forget stage update from offscreen to background).
    * `ANALYSIS_RESULT`: `{ type: "ANALYSIS_RESULT"; jobId: string; result: AnalysisResult }`.
    * `ANALYSIS_ERROR`: `{ type: "ANALYSIS_ERROR"; jobId: string; error: string }`.
+   * `ADD_TO_YOUTUBE_QUEUE`: `{ type: "ADD_TO_YOUTUBE_QUEUE"; videoId: string }` → `AddToYouTubeQueueResponse` (`{ ok: boolean; error?: string }`), sent directly from the Side Panel to the active YouTube tab's top frame; defined in [add-to-youtube-queue.md](./add-to-youtube-queue.md) and not routed through background.
 
 ### Sequential Queue Runner, Single-Writer Ownership & Fault Isolation
 
@@ -229,8 +230,8 @@ export type EnqueueStatus = "queued" | "duplicate-queued" | "duplicate-ready";
   * Sticky header: title (`AI Summaries`), `Clear` button (sends `CLEAR_SESSION_QUEUE`), and `⚙️` button calling `chrome.runtime.openOptionsPage()`.
   * Unified list ordered FIFO (`enqueuedAt` ascending): active/queued items display live stage text (`Queued`, `Fetching captions…`, `Analyzing…`) with no delete button (matching NG3); terminal items (`ready` and `failed`) display derived thumbnail (non-clickable, with `onError` placeholder), title (or `"YouTube video"` placeholder if unknown), `open-jev` verdict badge (for `ready`, no numeric bait score) or failure message (for `failed`), compact fallback badge when fallback occurred, and a per-item delete (`×`) button (sends `DELETE_JOB`). Clicking a `"ready"` card selects it for Detail view.
 * **Detail View (`src/sidepanel/DetailView.tsx`):**
-  * Unified sticky header wrapper combining the top bar (`← Back` button and `⚙️` icon) and the collapsible background-queue strip directly below it (visible only while `queued`/`fetching`/`analyzing` jobs exist; shows active job title snippet, stage spinner, and queued count; clicking returns to Master; hidden when idle).
-  * Body: non-clickable thumbnail, video title, plain `"Open on YouTube ↗"` link (`target="_blank" rel="noopener noreferrer"`), verdict badge, explicit per-video fallback notice banner listing `fallback.reasons` whenever fallback occurred, summary text (`directAnswer`), and read-only (non-clickable) timeline list (`keyMoments`).
+  * Unified sticky header wrapper combining the top bar (`← Back` button and `⚙️` icon) and the collapsible background-queue strip directly below it (visible only while `queued`/`fetching`/`analyzing` jobs exist; shows active job title snippet, a static `⏳` stage indicator with the stage label, and queued count; clicking returns to Master; hidden when idle).
+  * Body: non-clickable thumbnail, video title, a tab-aware `"Add to queue"` button directly above a plain `"Open on YouTube ↗"` link (`target="_blank" rel="noopener noreferrer"`; the button is specified in [add-to-youtube-queue.md](./add-to-youtube-queue.md)), verdict badge, explicit per-video fallback notice banner listing `fallback.reasons` whenever fallback occurred, summary text (`directAnswer`), and read-only (non-clickable) timeline list (`keyMoments`).
   * Additional back navigation: an always-reachable floating bottom-left `← Back` button and the `Alt+ArrowLeft` keyboard shortcut (active only while Detail view is open).
 
 --------------------------------------------------------------------------------
@@ -318,7 +319,7 @@ All changes below are grouped into one unified implementation list ordered to re
 
 2. **`src/shared/youtube-url.ts`** (Create)
    * **Type / Scope:** Shared URL Helper
-   * **Proposed Changes:** Extract `extractVideoIdFromUrl(rawUrl: string): string | null` (currently in `src/content/youtube-dom.ts:31-70`) and add `getThumbnailUrl(videoId: string): string` returning `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`.
+   * **Proposed Changes:** Extract `extractVideoIdFromUrl(rawUrl: string): ParsedYouTubeUrl | null` (where `ParsedYouTubeUrl` is `{ videoId: string; isShorts: boolean; canonicalUrl: string }`; currently in `src/content/youtube-dom.ts:31-70`) and add `getThumbnailUrl(videoId: string): string` returning `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`.
    * **Rationale:** Allows `entrypoints/background.ts` and `src/sidepanel/` to parse video IDs and derive thumbnails without importing from `src/content/` or storing derived URLs in `chrome.storage.session`.
 
 3. **`src/shared/types.ts`** (Modify)
@@ -333,7 +334,7 @@ All changes below are grouped into one unified implementation list ordered to re
 
 5. **`src/shared/queue-store.ts`** (Create)
    * **Type / Scope:** Session Queue Store (`chrome.storage.session`)
-   * **Proposed Changes:** Implement pure state helpers and `chrome.storage.session` wrappers (`ytAiSessionQueue`): `getSessionQueue()`, `enqueueJob(video)` (blocking active/ready duplicates, replacing failed duplicates), `markJobStage(jobId, stage)` (no-op if `jobId !== activeJobId`), `completeJob(jobId, result, maxSavedSummaries)` (sets `completedAt`, calls `trimTerminalJobs`), `failJob(jobId, error, maxSavedSummaries)` (sets `completedAt`, calls `trimTerminalJobs`), `trimTerminalJobs(state, maxSavedSummaries)` (evicts oldest `ready`/`failed` by `completedAt`), `deleteTerminalJob(jobId)` (only deletes `ready`/`failed`), `clearSessionQueue()`, `getNextQueuedJob(state)`, and `getPendingCount(state)`.
+   * **Proposed Changes:** Implement pure state helpers and `chrome.storage.session` wrappers (`ytAiSessionQueue`): `getSessionQueue()`, `enqueueJob(video)` (blocking active/ready duplicates, replacing failed duplicates), `activateJob(jobId)` (no-op unless no job is active and the target is `"queued"`; sets `activeJobId` and moves the job to `"fetching"`), exported constants `SESSION_QUEUE_STORAGE_KEY` and `EMPTY_SESSION_QUEUE`, `markJobStage(jobId, stage)` (no-op if `jobId !== activeJobId`), `completeJob(jobId, result, maxSavedSummaries)` (sets `completedAt`, calls `trimTerminalJobs`), `failJob(jobId, error, maxSavedSummaries)` (sets `completedAt`, calls `trimTerminalJobs`), `trimTerminalJobs(state, maxSavedSummaries)` (evicts oldest `ready`/`failed` by `completedAt`), `deleteTerminalJob(jobId)` (only deletes `ready`/`failed`), `clearSessionQueue()`, `getNextQueuedJob(state)`, and `getPendingCount(state)`.
    * **Rationale:** Isolates all queue invariants in one testable module.
 
 6. **`src/shared/__tests__/queue-store.test.ts`** (Create)
@@ -441,6 +442,8 @@ All changes below are grouped into one unified implementation list ordered to re
       * Create `yt-ai-insight-context-item` idempotently in `onInstalled` (`"🤖 AI: Summary (&X)"`), and format `🤖 ${menuLabel} (&X)` via `formatContextMenuTitle` when updating `menuLabel` on `UPDATE_CONTEXT_MENU`. Keep `lastContextVideo` in SW memory; on click, resolve `info.linkUrl` via `extractVideoIdFromUrl`, check `lastContextVideo` match first, otherwise query the clicked tab/frame via `GET_VIDEO_METADATA`, and fall back to empty `title: ""` (never the URL, so `pipeline.ts` / `completeJob` can recover `videoDetails.title`, while the Side Panel shows `"YouTube video"` in the meantime); silent no-op on non-video right-clicks.
       * Serialize all `chrome.storage.session` writes behind `writeChain`. Handle `ENQUEUE_VIDEO` (returning `true` for async `sendResponse`), `ANALYSIS_PROGRESS`, `DELETE_JOB`, `CLEAR_SESSION_QUEUE`, `RESET_SESSION_QUEUE`, and `chrome.storage.sync.onChanged` (calling `trimTerminalJobs`).
       * Guard offscreen execution with `isOffscreenRunning`, wrap `RUN_OFFSCREEN_ANALYSIS` in a bounded `Promise.race` timeout (`closeDocument()` on hang), reconcile orphaned `activeJobId` on SW startup, and update `chrome.action.setBadgeText` (`String(pendingCount)` or `""` when `0`) on startup and every transition.
+      * Call `ensureYouTubeInnertubeHeaderRule()` (`src/shared/youtube-dnr.ts`) on startup to register the DNR header-stripping rule.
+      * If persisting the enqueue write fails, respond to `ENQUEUE_VIDEO` with `{ error: string }` (no `status`) so the content script shows no success toast.
     * **Rationale:** Central single-writer coordinator for queueing, badge state, fault isolation, and context-menu integration.
 
 25. **`src/options/SettingsPanel.tsx`** (Modify)
@@ -473,6 +476,12 @@ All changes below are grouped into one unified implementation list ordered to re
 29. **Documentation Updates:**
     * `README.md`, `src/README.md`, `entrypoints/README.md`, `entrypoints/offscreen/README.md`, `src/content/README.md`, `src/options/README.md`, `src/shared/README.md`, `src/offscreen/README.md` (Modify) — Update module maps, offscreen message protocol docs, and remove DevTools Console / Popup references; create `src/sidepanel/README.md` and `entrypoints/sidepanel/README.md`.
     * `docs/specs/video-type-aware-insights/tasks.md` (Modify) — Note that Tasks 5.1–5.2 (DevTools console card rendering and `ytai.jump`) are superseded by this Side Panel design, and record the R6.4 and R7.4 overrides.
+
+30. **Additional Files Delivered (not in the original plan):**
+    * `src/sidepanel/useTabZoom.ts` (Create) — Scales Side Panel `rem` typography with the active tab's zoom.
+    * `src/shared/youtube-dnr.ts` + `src/shared/__tests__/youtube-dnr.test.ts` (Create) — DNR rule stripping `Origin`/`Referer` on Innertube `/youtubei/v1/player` requests.
+    * `src/offscreen/onnx-runtime.ts` + `src/offscreen/__tests__/onnx-runtime.test.ts` (Create) — Points ONNX Runtime Web at bundled extension assets.
+    * `entrypoints/__tests__/background.test.ts` (Create) — Background orchestration tests.
 
 ### Verification Plan
 
