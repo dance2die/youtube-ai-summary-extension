@@ -263,6 +263,27 @@ describe("entrypoints/background.ts orchestration", () => {
     expect(formatContextMenuTitle("AI: Why watch?")).toBe("🤖 AI: Why watch? (&X)");
   });
 
+  it("responds to ENQUEUE_VIDEO with an error (no success status) when persisting fails", async () => {
+    const env = createMockChrome();
+    const { registerBackgroundListeners } = await import("../background");
+    registerBackgroundListeners();
+    await flushMicrotasks();
+
+    const chromeMock = g.chrome as { storage: { session: { set: unknown } } };
+    chromeMock.storage.session.set = mock(async () => {
+      throw new Error("quota exceeded");
+    });
+
+    const resp = (await env.sendRuntimeMessage({
+      type: "ENQUEUE_VIDEO",
+      video: makeVideo("failwrite"),
+    })) as { status?: string; error?: string };
+
+    expect(resp.status).toBeUndefined();
+    expect(typeof resp.error).toBe("string");
+    expect(resp.error?.length).toBeGreaterThan(0);
+  });
+
   it("configures openPanelOnActionClick on install & startup and creates 🤖 context menu idempotently", async () => {
     const env = createMockChrome();
     const { registerBackgroundListeners } = await import("../background");

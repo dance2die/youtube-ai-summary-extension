@@ -303,8 +303,10 @@ export function registerBackgroundListeners(options?: BackgroundOptions): void {
           sendResponse({ status });
           void scheduleNextJob();
         })
-        .catch(() => {
-          sendResponse({ status: "duplicate-queued" satisfies EnqueueStatus });
+        .catch((err) => {
+          sendResponse({
+            error: err instanceof Error ? err.message : "Could not enqueue video",
+          });
         });
       return true;
     }
