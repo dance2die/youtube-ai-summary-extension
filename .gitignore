@@ -9,3 +9,6 @@ release/
 .hermes
 AGENTS.md
 IDEA.md
+
+# Generated drift reports
+*_DRIFT_REPORT.md
