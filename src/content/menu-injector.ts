@@ -1,7 +1,10 @@
 import { classifyVideo } from "../shared/classifier";
 import type { VideoMetadata } from "../shared/types";
+import { CLOSE_YOUTUBE_DROPDOWN_EVENT } from "./youtube-queue-bridge";
 
 const INJECTED_ITEM_ID = "yt-ai-insight-menu-item";
+const THREE_DOT_BUTTON_SELECTOR =
+  'button[aria-label*="Action menu" i], button[aria-label*="More actions" i], button[aria-label*="작업 메뉴" i]';
 
 /**
  * Finds the list container inside either classic ytd-menu-popup-renderer
@@ -92,27 +95,65 @@ export function injectIntoYouTubePopupMenu(
     const dropdown = popup.closest("tp-yt-iron-dropdown") as
       | (HTMLElement & { close?: () => void })
       | null;
+
+    // Release focus from the injected item (or any element inside the dropdown) before closing
+    item.blur();
+    if (document.activeElement instanceof HTMLElement && dropdown?.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
+
     if (dropdown) {
       if (typeof dropdown.close === "function") {
         dropdown.close();
       } else {
-        const backdrop = document.querySelector(
-          "tp-yt-iron-overlay-backdrop[opened]",
-        ) as HTMLElement | null;
-        if (backdrop) {
-          backdrop.click();
-          backdrop.removeAttribute("opened");
-          backdrop.style.display = "none";
+        const closeEvent = new CustomEvent(CLOSE_YOUTUBE_DROPDOWN_EVENT, {
+          bubbles: true,
+          composed: true,
+          cancelable: true,
+        });
+        dropdown.dispatchEvent(closeEvent);
+
+        if (!closeEvent.defaultPrevented) {
+          const backdrop = document.querySelector(
+            "tp-yt-iron-overlay-backdrop[opened]",
+          ) as HTMLElement | null;
+          if (backdrop) {
+            backdrop.click();
+            backdrop.removeAttribute("opened");
+            backdrop.style.display = "none";
+          }
+          dropdown.style.display = "none";
+          dropdown.removeAttribute("opened");
+          dropdown.setAttribute("aria-hidden", "true");
         }
-        dropdown.style.display = "none";
-        dropdown.removeAttribute("opened");
-        dropdown.setAttribute("aria-hidden", "true");
       }
     }
 
     // Ensure YouTube's overlay scroll-lock is cleared
     document.documentElement.style.removeProperty("overflow");
     document.body.style.removeProperty("overflow");
+
+    // Ensure focus is not trapped on a hidden element or restored onto the 3-dot trigger button
+    const activeAfterClose = document.activeElement;
+    if (
+      activeAfterClose instanceof HTMLElement &&
+      activeAfterClose !== document.body &&
+      activeAfterClose !== document.documentElement
+    ) {
+      activeAfterClose.blur();
+    }
+
+    queueMicrotask(() => {
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        (Boolean(dropdown?.contains(active)) ||
+          Boolean(active.closest("ytd-menu-renderer")) ||
+          active.matches(THREE_DOT_BUTTON_SELECTOR))
+      ) {
+        active.blur();
+      }
+    });
 
     onSelect(metadata);
   });

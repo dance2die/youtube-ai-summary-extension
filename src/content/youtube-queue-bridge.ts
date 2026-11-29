@@ -3,6 +3,12 @@ import { isValidYouTubeVideoId } from "../shared/youtube-url";
 
 export const YOUTUBE_QUEUE_REQUEST_EVENT = "yt-ai:add-to-youtube-queue:request";
 export const YOUTUBE_QUEUE_RESPONSE_EVENT = "yt-ai:add-to-youtube-queue:response";
+export const CLOSE_YOUTUBE_DROPDOWN_EVENT = "yt-ai:close-youtube-dropdown";
+
+interface PolymerDropdownElement extends Element {
+  close?: () => void;
+  cancel?: () => void;
+}
 
 export interface YtdAppElement extends HTMLElement {
   resolveCommand?: (command: unknown) => unknown;
@@ -169,8 +175,38 @@ export function registerYouTubeQueueBridge(
       });
   };
 
+  const onCloseDropdown = (event: Event) => {
+    const target = event.target;
+    let dropdown: Element | null = null;
+    if (typeof Element !== "undefined" && target instanceof Element) {
+      dropdown = target.matches("tp-yt-iron-dropdown")
+        ? target
+        : target.closest("tp-yt-iron-dropdown");
+    }
+    if (!dropdown) {
+      dropdown = doc.querySelector("tp-yt-iron-dropdown[opened]");
+    }
+
+    const candidate = dropdown as PolymerDropdownElement | null;
+    if (!candidate) return;
+
+    try {
+      if (typeof candidate.close === "function") {
+        candidate.close();
+        event.preventDefault();
+      } else if (typeof candidate.cancel === "function") {
+        candidate.cancel();
+        event.preventDefault();
+      }
+    } catch {
+      // Do not call preventDefault() if Polymer's close()/cancel() throws.
+    }
+  };
+
   targetWindow.addEventListener(YOUTUBE_QUEUE_REQUEST_EVENT, onRequest);
+  doc.addEventListener(CLOSE_YOUTUBE_DROPDOWN_EVENT, onCloseDropdown);
   return () => {
     targetWindow.removeEventListener(YOUTUBE_QUEUE_REQUEST_EVENT, onRequest);
+    doc.removeEventListener(CLOSE_YOUTUBE_DROPDOWN_EVENT, onCloseDropdown);
   };
 }

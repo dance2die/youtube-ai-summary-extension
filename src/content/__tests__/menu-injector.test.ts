@@ -219,4 +219,171 @@ describe("src/content/menu-injector.ts", () => {
     expect(dropdown.style.maxWidth).toBe("none");
     expect(listbox.style.overflowX).toBe("hidden");
   });
+
+  it("dispatches bubbling, composed, cancelable yt-ai:close-youtube-dropdown and skips manual fallback when canceled", () => {
+    const { dropdown, popup, listbox } = createClassicDropdown();
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+
+    const backdrop = document.createElement("tp-yt-iron-overlay-backdrop");
+    backdrop.setAttribute("opened", "");
+    backdrop.style.display = "block";
+    let backdropClicked = false;
+    backdrop.addEventListener("click", () => {
+      backdropClicked = true;
+    });
+    document.body.appendChild(backdrop);
+
+    const receivedEvents: CustomEvent[] = [];
+    const onCloseDropdown = (e: Event) => {
+      receivedEvents.push(e as CustomEvent);
+      e.preventDefault();
+    };
+    document.addEventListener("yt-ai:close-youtube-dropdown", onCloseDropdown);
+
+    let escapeSeen = false;
+    const onKeydown = (e: Event) => {
+      if ((e as KeyboardEvent).key === "Escape") escapeSeen = true;
+    };
+    document.addEventListener("keydown", onKeydown);
+
+    try {
+      const video = makeVideo("v-main-bridge", "Main World Bridge Video");
+      const onSelect = mock((_v: VideoMetadata) => {});
+
+      injectIntoYouTubePopupMenu(popup, video, onSelect);
+      const item = listbox.querySelector("#yt-ai-insight-menu-item") as HTMLElement;
+      item.click();
+
+      expect(receivedEvents).toHaveLength(1);
+      const evt = receivedEvents[0]!;
+      expect(evt.target === dropdown).toBe(true);
+      expect(evt.bubbles).toBe(true);
+      expect(evt.composed).toBe(true);
+      expect(evt.cancelable).toBe(true);
+      expect(evt.defaultPrevented).toBe(true);
+
+      // Manual DOM fallback must be skipped when MAIN-world bridge handles closing
+      expect(dropdown.style.display).toBe("block");
+      expect(dropdown.hasAttribute("opened")).toBe(true);
+      expect(dropdown.getAttribute("aria-hidden")).toBeNull();
+      expect(backdropClicked).toBe(false);
+      expect(backdrop.hasAttribute("opened")).toBe(true);
+
+      // Scroll-lock is still cleared, onSelect is still called, and Escape is never dispatched
+      expect(document.documentElement.style.overflow).toBe("");
+      expect(document.body.style.overflow).toBe("");
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onSelect).toHaveBeenCalledWith(video);
+      expect(escapeSeen).toBe(false);
+    } finally {
+      document.removeEventListener("yt-ai:close-youtube-dropdown", onCloseDropdown);
+      document.removeEventListener("keydown", onKeydown);
+    }
+  });
+
+  it("falls back to manual DOM close and clears scroll-lock when yt-ai:close-youtube-dropdown is not canceled", () => {
+    const { dropdown, popup, listbox } = createClassicDropdown();
+    document.documentElement.style.overflow = "hidden";
+    document.body.style.overflow = "hidden";
+
+    const backdrop = document.createElement("tp-yt-iron-overlay-backdrop");
+    backdrop.setAttribute("opened", "");
+    backdrop.style.display = "block";
+    let backdropClicked = false;
+    backdrop.addEventListener("click", () => {
+      backdropClicked = true;
+    });
+    document.body.appendChild(backdrop);
+
+    let closeEventSeen = false;
+    const onCloseDropdown = () => {
+      closeEventSeen = true;
+    };
+    document.addEventListener("yt-ai:close-youtube-dropdown", onCloseDropdown);
+
+    try {
+      const video = makeVideo("v-fallback", "Fallback Video");
+      const onSelect = mock((_v: VideoMetadata) => {});
+
+      injectIntoYouTubePopupMenu(popup, video, onSelect);
+      const item = listbox.querySelector("#yt-ai-insight-menu-item") as HTMLElement;
+      item.click();
+
+      expect(closeEventSeen).toBe(true);
+      expect(dropdown.style.display).toBe("none");
+      expect(dropdown.hasAttribute("opened")).toBe(false);
+      expect(dropdown.getAttribute("aria-hidden")).toBe("true");
+      expect(backdropClicked).toBe(true);
+      expect(backdrop.hasAttribute("opened")).toBe(false);
+      expect(document.documentElement.style.overflow).toBe("");
+      expect(document.body.style.overflow).toBe("");
+      expect(onSelect).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener("yt-ai:close-youtube-dropdown", onCloseDropdown);
+    }
+  });
+
+  it("blurs focused injected menu item on click so focus is not trapped inside hidden dropdown", () => {
+    const { dropdown, popup, listbox } = createClassicDropdown();
+    const video = makeVideo("v-focus-item", "Focused Item Video");
+    const onSelect = mock(() => {});
+
+    injectIntoYouTubePopupMenu(popup, video, onSelect);
+    const item = listbox.querySelector("#yt-ai-insight-menu-item") as HTMLElement;
+    item.focus();
+    expect(document.activeElement === item).toBe(true);
+
+    item.click();
+
+    expect(document.activeElement === item).toBe(false);
+    expect(dropdown.contains(document.activeElement)).toBe(false);
+  });
+
+  it("blurs 3-dot trigger button when dropdown.close() restores focus synchronously", () => {
+    const { dropdown, popup, listbox } = createClassicDropdown();
+    const menuRenderer = document.createElement("ytd-menu-renderer");
+    const triggerBtn = document.createElement("button");
+    triggerBtn.setAttribute("aria-label", "Action menu");
+    menuRenderer.appendChild(triggerBtn);
+    document.body.appendChild(menuRenderer);
+
+    (dropdown as HTMLElement & { close?: () => void }).close = () => {
+      triggerBtn.focus();
+    };
+
+    const video = makeVideo("v-focus-sync", "Sync Focus Restore Video");
+    const onSelect = mock(() => {});
+
+    injectIntoYouTubePopupMenu(popup, video, onSelect);
+    const item = listbox.querySelector("#yt-ai-insight-menu-item") as HTMLElement;
+    item.click();
+
+    expect(document.activeElement === triggerBtn).toBe(false);
+  });
+
+  it("blurs 3-dot trigger button when dropdown.close() restores focus in a microtask", async () => {
+    const { dropdown, popup, listbox } = createClassicDropdown();
+    const triggerBtn = document.createElement("button");
+    triggerBtn.setAttribute("aria-label", "More actions");
+    document.body.appendChild(triggerBtn);
+
+    (dropdown as HTMLElement & { close?: () => void }).close = () => {
+      queueMicrotask(() => {
+        triggerBtn.focus();
+      });
+    };
+
+    const video = makeVideo("v-focus-microtask", "Microtask Focus Restore Video");
+    const onSelect = mock(() => {});
+
+    injectIntoYouTubePopupMenu(popup, video, onSelect);
+    const item = listbox.querySelector("#yt-ai-insight-menu-item") as HTMLElement;
+    item.click();
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(document.activeElement === triggerBtn).toBe(false);
+  });
 });
