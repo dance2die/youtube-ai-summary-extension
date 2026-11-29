@@ -50,6 +50,7 @@ function createModernDropdown(): { dropdown: HTMLElement; popup: HTMLElement; li
 describe("src/content/menu-injector.ts", () => {
   afterEach(() => {
     document.body.innerHTML = "";
+    document.getElementById("yt-ai-menu-item-styles")?.remove();
     document.documentElement.style.removeProperty("overflow");
     document.body.style.removeProperty("overflow");
   });
@@ -385,5 +386,23 @@ describe("src/content/menu-injector.ts", () => {
     await Promise.resolve();
 
     expect(document.activeElement === triggerBtn).toBe(false);
+  });
+
+  it("injects idempotent hover and focus-visible highlight styles for the menu item", () => {
+    const { popup } = createClassicDropdown();
+    const video1 = makeVideo("v-hover-1", "First Video");
+    const video2 = makeVideo("v-hover-2", "Second Video");
+    const onSelect = mock(() => {});
+
+    injectIntoYouTubePopupMenu(popup, video1, onSelect);
+    injectIntoYouTubePopupMenu(popup, video2, onSelect);
+
+    const styleNodes = document.querySelectorAll("#yt-ai-menu-item-styles");
+    expect(styleNodes.length).toBe(1);
+
+    const css = styleNodes[0]?.textContent ?? "";
+    expect(css).toContain("#yt-ai-insight-menu-item:hover");
+    expect(css).toContain("#yt-ai-insight-menu-item:focus-visible");
+    expect(css).toContain("var(--yt-spec-10-percent-layer");
   });
 });

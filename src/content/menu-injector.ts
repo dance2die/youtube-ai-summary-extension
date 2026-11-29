@@ -3,8 +3,30 @@ import type { VideoMetadata } from "../shared/types";
 import { CLOSE_YOUTUBE_DROPDOWN_EVENT } from "./youtube-queue-bridge";
 
 const INJECTED_ITEM_ID = "yt-ai-insight-menu-item";
+const MENU_ITEM_STYLE_ID = "yt-ai-menu-item-styles";
 const THREE_DOT_BUTTON_SELECTOR =
   'button[aria-label*="Action menu" i], button[aria-label*="More actions" i], button[aria-label*="작업 메뉴" i]';
+
+/**
+ * Injects an idempotent stylesheet so our menu item highlights on hover and
+ * keyboard focus just like YouTube's native 3-dot menu items (dark & light themes).
+ */
+function ensureMenuItemStyles(): void {
+  if (document.getElementById(MENU_ITEM_STYLE_ID)) return;
+
+  const container = document.head ?? document.documentElement;
+  if (!container) return;
+
+  const style = document.createElement("style");
+  style.id = MENU_ITEM_STYLE_ID;
+  style.textContent = `
+    #${INJECTED_ITEM_ID}:hover,
+    #${INJECTED_ITEM_ID}:focus-visible {
+      background-color: var(--yt-spec-10-percent-layer, rgba(255, 255, 255, 0.1));
+    }
+  `;
+  container.appendChild(style);
+}
 
 /**
  * Finds the list container inside either classic ytd-menu-popup-renderer
@@ -54,6 +76,8 @@ export function injectIntoYouTubePopupMenu(
 ): boolean {
   const listbox = findMenuListContainer(popup);
   if (!listbox) return false;
+
+  ensureMenuItemStyles();
 
   const { menuLabel } = classifyVideo(metadata.title, metadata.isShorts);
 
