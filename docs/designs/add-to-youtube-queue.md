@@ -189,7 +189,7 @@ export function isYouTubeWatchQueueTabUrl(rawUrl: string | undefined): boolean {
   import { registerYouTubeQueueBridge } from "../src/content/youtube-queue-bridge";
 
   export default defineContentScript({
-    matches: ["*://www.youtube.com/*", "*://youtube.com/*"],
+    matches: ["*://*.youtube.com/*"],
     world: "MAIN",
     runAt: "document_idle",
     main() {
@@ -254,7 +254,7 @@ export function isYouTubeWatchQueueTabUrl(rawUrl: string | undefined): boolean {
   3. **Tier 1 (Preferred — fail-fast if present):** If `typeof app.resolveCommand === "function"`, invoke `const res = app.resolveCommand(command)` inside `try/catch`. If `res` is a thenable (`res && typeof (res as PromiseLike<unknown>).then === "function"`), `await res`. If Tier 1 throws or rejects, **fail fast** (do not double-dispatch via Tier 2) and return `{ ok: false, error: "YouTube rejected the queue command." }`.
   4. **Tier 2 (Polymer `fire` fallback — only if `resolveCommand` is absent):** Else if `typeof app.fire === "function"`, invoke `app.fire("yt-action", { actionName: "yt-service-request", args: [app, command], optionalAction: false, returnValue: [] })` inside `try/catch` (returning `{ ok: false, error: "YouTube rejected the queue command." }` on throw).
   5. **Tier 3 (Upgraded-element `CustomEvent` fallback — only if both `resolveCommand` and `fire` are absent):** Verify `<ytd-app>` is actually upgraded by Polymer (`Boolean(customElements?.get?.("ytd-app")) || app.constructor !== HTMLElement`). If **not** upgraded, return `{ ok: false, error: "YouTube page is not ready. Try again." }` (prevents silent no-op false positives on server-rendered `<ytd-app>` before hydration). If upgraded, dispatch `new CustomEvent("yt-action", { bubbles: true, composed: true, detail: { actionName: "yt-service-request", args: [app, command], optionalAction: false, returnValue: [] } })` on `app`.
-* **Listener Lifecycle:** `registerYouTubeQueueBridge(targetWindow = window, doc = document): () => void` attaches the request listener and returns a cleanup function that removes it (ensuring zero listener leaks across unit tests).
+* **Listener Lifecycle & Dropdown-Close Bridge:** `registerYouTubeQueueBridge(targetWindow = window, doc = document): () => void` attaches both the `YOUTUBE_QUEUE_REQUEST_EVENT` listener on `targetWindow` and a `CLOSE_YOUTUBE_DROPDOWN_EVENT` (`"yt-ai:close-youtube-dropdown"`) listener on `doc` (which closes YouTube's Polymer `tp-yt-iron-dropdown` in MAIN world for `src/content/menu-injector.ts`), returning a cleanup function that removes both listeners (ensuring zero listener leaks across unit tests).
 
 ### 4. Isolated ↔ MAIN World Bridge Protocol (`src/content/youtube-queue-client.ts`)
 

@@ -4,7 +4,7 @@
 Provides the extension's Options page UI (`⚙️` from the Side Panel header) for toggling optional Browser Built-in AI synthesis, configuring the session retention cap (`maxSavedSummaries`), inspecting on-device Prompt API availability, and copying Chrome/Edge setup flag URLs.
 
 ## Interface
-- `SettingsPanel` (`[SettingsPanel.tsx:SettingsPanel]`): React component rendering the Built-in AI toggle, `maxSavedSummaries` numeric input (`1–500`, default `100`), live Prompt API status badge, and Chrome/Edge flag copy controls.
+- `SettingsPanel` (`[SettingsPanel.tsx:SettingsPanel]`): React component rendering the Built-in AI toggle, `maxSavedSummaries` numeric input (`1–500`, default `100`), live Prompt API status badge with `"Refresh status"`, and Chrome/Edge browser tabs with a 2-step on-device model download guide (`chrome://flags/#prompt-api` / `chrome://on-device-internals`, `edge://flags/#edge-prompt-api` / `edge://on-device-internals`) and copy controls.
 
 ## Invariants
 - Non-triggering status probe: `SettingsPanel` checks Prompt API status via `checkBuiltInAIAvailability()` without initiating a model download (`[SettingsPanel.tsx:SettingsPanel]`).

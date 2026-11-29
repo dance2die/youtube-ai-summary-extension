@@ -17,7 +17,7 @@ Replace the one-size-fits-all caption-fragment display with a type-aware, source
 | `src/offscreen/builtin-ai.ts` | Optional Prompt API; sends only first 2,200 characters | One local model boundary for structured, bounded type-specific synthesis |
 | `src/shared/types.ts` | Fixed direct-answer/verdict/moments result | Extend/migrate result contract and message consumers together |
 | `entrypoints/sidepanel/`, `src/sidepanel/` *(replaces removed `src/content/console-ui/M3Card.tsx`, `render.tsx`, `theme.ts`)* | Side Panel Master/Detail UI (`docs/designs/side-panel-queue.md`); keeps `open-jev` text verdicts without numeric bait scores (R6.4 override) and renders a read-only timeline (R7.4 override) | Render type-specific headings (R1.3), `coverage`, completeness, and provenance in `src/sidepanel/DetailView.tsx` once Task 3.1 lands |
-| `entrypoints/youtube.content.ts` *(removed `entrypoints/ytai-main.content.ts`)* | Enqueues cards from YouTube menus and renders toasts (`window.ytai.*` / `ytai.jump()` bridge and Watch Queue automation removed per `docs/designs/side-panel-queue.md` R7.4 override) | Preserve menu/enqueue actions and align with the Side Panel read-only timeline |
+| `entrypoints/youtube.content.ts`, `entrypoints/youtube-queue-bridge.content.ts` *(removed `entrypoints/ytai-main.content.ts`)* | Enqueues cards from YouTube menus, prefetches same-origin transcripts (`FETCH_YOUTUBE_TRANSCRIPT`), renders toasts, and dispatches Detail-view Watch Queue commands in MAIN world (`docs/designs/add-to-youtube-queue.md`; `window.ytai.*` / `ytai.jump()` bridge removed per `docs/designs/side-panel-queue.md` R7.4 override) | Preserve menu/enqueue/Watch Queue actions and align with the Side Panel read-only timeline |
 | `src/shared/storage.ts`, `src/options/SettingsPanel.tsx` | Local browser AI defaults off; options surface | Respect current preference; show model status accurately; no default change without decision |
 
 ## Data flow
@@ -97,7 +97,7 @@ Migrate `AnalysisResult`, message types, rendering and copy together, retaining 
 ## Presentation and failure states
 
 - Show a heading by format: Direct Answer, Recommendations, Creator's Reaction, or a generic label. Localize headings and copy text in Korean/English.
-- Show the evidence-linked takeaway, followed by a chronological timeline. A preview can cap visible rows only when it tells the user more exist; full copy retains all detected entries. Document and verify `ytai.jump(n)` for any item index rather than only 1–3. Check Text.js behavior with real rendering, not only a unit mock (R4, R7).
+- Show the evidence-linked takeaway, followed by a chronological timeline in `src/sidepanel/DetailView.tsx`. A preview can cap visible rows only when it tells the user more exist. *(Note: `ytai.jump(n)`, Copy action, and Text.js DevTools rendering were removed in `docs/designs/side-panel-queue.md`; Watch Queue integration was restored in Detail view via `docs/designs/add-to-youtube-queue.md`.)* (R4, R7).
 - Present `generated`, `extractive`, or `unavailable` and relevant reason. Show `partial` or `unknown` coverage where appropriate. No transcript means no invented summary; chapter-only items remain identified as creator chapters (R2, R6).
 - Hide current verdict and numeric bait display in this release rather than mapping missing information to CONFIRMED. The extension is not a fact-checker (R6).
 

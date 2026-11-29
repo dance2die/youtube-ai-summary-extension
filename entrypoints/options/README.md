@@ -4,7 +4,7 @@
 Extension options page entrypoint that mounts the React `SettingsPanel` UI into the standalone settings document (`index.html`).
 
 ## Interface
-- `[index.html:div#root]` — Options page HTML entrypoint (`YouTube AI Insight — Settings`) providing the `#root` mount container and loading `./main.tsx`.
+- `[index.html:div#root]` — Options page HTML entrypoint (`Local AI Summaries for YouTube — Settings`) providing the `#root` mount container and loading `./main.tsx`.
 - `[main.tsx:createRoot]` — Renders `SettingsPanel` into `#root` using `react-dom/client`.
 
 ## Invariants

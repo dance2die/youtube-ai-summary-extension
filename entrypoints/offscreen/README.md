@@ -14,7 +14,7 @@ Offscreen document entrypoint that hosts the on-device video analysis pipeline i
 
 ## Side Effects
 - `[main.ts:chrome.runtime.onMessage]` — Registers a `chrome.runtime.onMessage` listener on module load.
-- `[main.ts:analyzeVideoPipeline]` — Invokes `analyzeVideoPipeline` with `message.video`, `message.settings`, and an `onProgress` callback that dispatches `ANALYSIS_PROGRESS`, then sends `ANALYSIS_RESULT` or `ANALYSIS_ERROR` via `sendResponse`.
+- `[main.ts:analyzeVideoPipeline]` — Invokes `analyzeVideoPipeline` with `message.video`, `message.settings`, an `onProgress` callback that dispatches `ANALYSIS_PROGRESS`, and optional `message.prefetchedVideoData`, then sends `ANALYSIS_RESULT` or `ANALYSIS_ERROR` via `sendResponse`.
 
 ## Verification
 - Run: `bun run test`

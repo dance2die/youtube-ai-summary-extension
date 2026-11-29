@@ -4,7 +4,7 @@
 WXT Side Panel HTML/React entrypoint (`sidepanel.html`) registered for both Chrome and Edge MV3 builds and opened directly via `openPanelOnActionClick: true`.
 
 ## Interface
-- `[index.html:div#root]` — Side Panel HTML entrypoint (`YouTube AI Summaries`) with `width=device-width, initial-scale=1` viewport sizing providing the `#root` mount container and loading `./main.tsx`.
+- `[index.html:div#root]` — Side Panel HTML entrypoint (`Local AI Summaries for YouTube`) with `width=device-width, initial-scale=1` viewport sizing providing the `#root` mount container and loading `./main.tsx`.
 - `[main.tsx:createRoot]` — Renders `SidePanelApp` from `../../src/sidepanel/SidePanelApp` into `#root` using `react-dom/client`.
 
 ## Invariants

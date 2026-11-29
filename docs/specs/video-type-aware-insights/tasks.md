@@ -38,7 +38,7 @@
 
 **Gemma initialization diagnosis:** Two crash dumps contained Chromium's Windows out-of-memory exception `0xe0000008`; the coordinator independently extracted and checked both codes. Chrome extension asset responses lack `Content-Length`. The installed Transformers.js progress reader reallocates the buffer for each chunk when the size is unknown; a synthetic 4 MiB stream caused 136,314,880 bytes of copying versus 4,194,304 bytes with a known size. A scratch-only experiment supplying the correct weight-file sizes avoided that specific inefficiency but still crashed with the same out-of-memory code before generation. The exact failed allocation and whether it was host, process, WASM or GPU memory remain unknown; no mitigation has passed. Further attempts must not be reported as successful synthesis without actual outputs.
 
-**Language risk:** [Chrome Prompt API documentation](https://developer.chrome.com/docs/ai/prompt-api) lists English, Japanese, Spanish, German and French for declared `languages`, not Korean. Check Korean explicitly in the actual extension context; documentation is not a runtime test and does not establish what this installed build can generate. The prototype's options page still contains incomplete setup guidance and incorrectly suggests its first use initiates a download when availability is `downloadable`.
+**Language risk:** [Chrome Prompt API documentation](https://developer.chrome.com/docs/ai/prompt-api) lists English, Japanese, Spanish, German and French for declared `languages`, not Korean. Check Korean explicitly in the actual extension context; documentation is not a runtime test and does not establish what this installed build can generate. *(The options page `src/options/SettingsPanel.tsx` has since been updated with a 2-step Chrome/Edge model download guide and status refresh.)*
 
 ## 1. Fixtures and provenance
 
@@ -71,7 +71,7 @@
 
 > **Side Panel migration note (`docs/designs/side-panel-queue.md`):** Tasks 5.1 and 5.2 (DevTools Console card rendering via `src/content/console-ui/` and the `window.ytai.*` / `ytai.jump()` bridge) are **superseded** by the Side Panel Master/Detail UI (`entrypoints/sidepanel/`, `src/sidepanel/`). Two explicit overrides apply:
 > - **R6.4 override:** The Side Panel keeps `open-jev` text verdicts (`CONFIRMED`, `EXAGGERATED`, `MYTH / CLICKBAIT`, `SPOILER`) with explicit per-video fallback provenance while removing numeric bait scores.
-> - **R7.4 override:** YouTube Watch Queue automation, Copy action, and `ytai.jump()` seeking are removed in favor of non-clickable thumbnails, a read-only timeline, and a plain new-tab YouTube link.
+> - **R7.4 override:** Copy action and `ytai.jump()` seeking are removed in favor of non-clickable thumbnails, a read-only timeline, and a plain new-tab YouTube link; Watch Queue integration was subsequently restored exclusively via the Detail-view `"Add to queue"` button (`docs/designs/add-to-youtube-queue.md`).
 > Future format-specific headings (R1.3) and `coverage` will render inside `src/sidepanel/DetailView.tsx` once Task 3.1 lands.
 
 - [ ] **5.1 Render type-specific results.** *(Superseded for DevTools Console by `docs/designs/side-panel-queue.md`; adapt for `src/sidepanel/DetailView.tsx` once Task 3.1 lands.)* Test Korean/English headings, attribution, mode/coverage, and honest fallback rendering. **Requires:** R1, R2, R6, R7. **Depends on:** 3.1–3.3.
