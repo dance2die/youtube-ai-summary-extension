@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { AddToYouTubeQueueResponse, QueueJob } from "../shared/types";
+import { describeFallback } from "./fallback-copy";
 import {
   getDisplayTitle,
   getStageLabel,
@@ -106,7 +107,8 @@ export function DetailView({
     (item) => item.stage === "queued",
   ).length;
   const showFallbackBanner = hasFallback(result);
-  const fallbackReasons = result?.fallback?.reasons ?? [];
+  const fallbackPresentation =
+    showFallbackBanner && result ? describeFallback(result) : null;
 
   return (
     <div
@@ -137,6 +139,7 @@ export function DetailView({
         >
           <button
             type="button"
+            className="ytai-btn"
             data-testid="detail-back-button"
             onClick={onBack}
             style={{
@@ -155,6 +158,7 @@ export function DetailView({
 
           <button
             type="button"
+            className="ytai-icon-btn"
             data-testid="open-options-button"
             aria-label="Settings"
             title="Settings"
@@ -165,17 +169,31 @@ export function DetailView({
               borderRadius: 8,
               color: "#E3E3E3",
               cursor: "pointer",
-              padding: "4px 8px",
-              fontSize: "0.875rem",
+              padding: "5px 7px",
             }}
           >
-            ⚙️
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              style={{ display: "block" }}
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
           </button>
         </header>
 
         {pendingJobs.length > 0 && activePendingJob && (
           <button
             type="button"
+            className="ytai-queue-strip"
             data-testid="background-queue-strip"
             onClick={onBack}
             style={{
@@ -196,12 +214,38 @@ export function DetailView({
           >
             <span
               style={{
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+                minWidth: 0,
               }}
             >
-              ⏳ {getStageLabel(activePendingJob.stage)} · {getDisplayTitle(activePendingJob.video)}
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                style={{ flexShrink: 0, display: "block" }}
+              >
+                <path d="M5 22h14" />
+                <path d="M5 2h14" />
+                <path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22" />
+                <path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" />
+              </svg>
+              <span
+                style={{
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                {getStageLabel(activePendingJob.stage)} · {getDisplayTitle(activePendingJob.video)}
+              </span>
             </span>
             {queuedOnlyCount > 0 && (
               <span style={{ flexShrink: 0, fontWeight: 600 }}>
@@ -265,6 +309,7 @@ export function DetailView({
             >
               <button
                 type="button"
+                className="ytai-btn"
                 data-testid="add-to-youtube-queue-button"
                 disabled={isQueueButtonDisabled}
                 aria-busy={queueActionState === "adding"}
@@ -297,6 +342,7 @@ export function DetailView({
               </button>
 
               <a
+                className="ytai-link"
                 href={job.video.videoUrl}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -328,7 +374,7 @@ export function DetailView({
           )}
         </div>
 
-        {showFallbackBanner && (
+        {fallbackPresentation && (
           <div
             data-testid="fallback-banner"
             style={{
@@ -337,20 +383,56 @@ export function DetailView({
               borderRadius: 10,
               padding: "10px 12px",
               fontSize: "0.75rem",
+              lineHeight: 1.45,
               color: "#FDE293",
             }}
           >
             <div style={{ fontWeight: 600, marginBottom: 4 }}>
-              Fallback mode used
+              {fallbackPresentation.headline}
             </div>
-            {fallbackReasons.length > 0 ? (
-              <ul style={{ margin: 0, paddingLeft: 18 }}>
-                {fallbackReasons.map((reason, index) => (
-                  <li key={`${reason}-${index}`}>{reason}</li>
+            {fallbackPresentation.items.length > 0 ? (
+              <ul
+                style={{
+                  margin: 0,
+                  paddingLeft: 16,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 4,
+                }}
+              >
+                {fallbackPresentation.items.map((item, index) => (
+                  <li key={`${item.rawReason}-${index}`}>
+                    <strong style={{ color: "#FEF0C7" }}>{item.category}:</strong>{" "}
+                    {item.message}
+                  </li>
                 ))}
               </ul>
             ) : (
-              <div>Local extractive or heuristic fallback was used for this summary.</div>
+              <div>
+                Local extractive highlights were used instead of generated AI prose.
+              </div>
+            )}
+            {fallbackPresentation.showSettingsLink && (
+              <div style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="ytai-link"
+                  data-testid="fallback-open-settings"
+                  onClick={onOpenOptions}
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    padding: 0,
+                    color: "#FEF0C7",
+                    fontSize: "0.75rem",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                    textDecoration: "underline",
+                  }}
+                >
+                  Open Settings →
+                </button>
+              </div>
             )}
           </div>
         )}
@@ -458,6 +540,7 @@ export function DetailView({
       {/* Always-reachable Back control, pinned to the panel's bottom-left */}
       <button
         type="button"
+        className="ytai-floating-back"
         data-testid="detail-floating-back-button"
         aria-label="Back to list"
         title="Back to list"

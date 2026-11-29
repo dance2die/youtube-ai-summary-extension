@@ -810,13 +810,13 @@ describe("SidePanelApp", () => {
     expect(detail?.textContent).not.toContain("4.2");
     expect(detail?.textContent).not.toMatch(/bait\s*score/i);
 
-    // Fallback notice banner listing fallback.reasons
+    // Fallback notice banner translates raw fallback.reasons into user-friendly explanations
     const banner = detail?.querySelector("[data-testid='fallback-banner']");
     expect(banner).not.toBeNull();
-    expect(banner?.textContent).toContain("Built-in AI disabled in settings");
-    expect(banner?.textContent).toContain(
-      "No captions available — metadata fallback used",
-    );
+    expect(banner?.textContent).toMatch(/turned off in Settings/i);
+    expect(banner?.textContent).toMatch(/didn't return captions/i);
+    const settingsBtn = banner?.querySelector("[data-testid='fallback-open-settings']");
+    expect(settingsBtn).not.toBeNull();
 
     // Summary body (directAnswer)
     expect(detail?.textContent).toContain(
@@ -1470,5 +1470,158 @@ describe("SidePanelApp", () => {
     expect(
       container?.querySelector("[data-testid='add-to-queue-error']"),
     ).toBeNull();
+  });
+
+  it("renders extension icon next to 'Local AI Summaries', uses inline SVG for Settings, and disables Clear when queue is empty", async () => {
+    await renderSidePanel({ jobs: [], activeJobId: null });
+
+    const header = container?.querySelector("header");
+    expect(header?.textContent).toContain("Local AI Summaries");
+
+    const icon = header?.querySelector('img[src="/icon/32.png"]') as HTMLImageElement | null;
+    expect(icon).not.toBeNull();
+    expect(icon?.getAttribute("alt")).toBe("");
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+    expect(icon?.getAttribute("width")).toBe("18");
+    expect(icon?.getAttribute("height")).toBe("18");
+
+    const settingsBtn = header?.querySelector(
+      "[data-testid='open-options-button']",
+    ) as HTMLButtonElement | null;
+    expect(settingsBtn).not.toBeNull();
+    expect(settingsBtn?.getAttribute("aria-label")).toBe("Settings");
+    expect(settingsBtn?.textContent).not.toContain("⚙️");
+    expect(settingsBtn?.querySelector("svg")).not.toBeNull();
+
+    const clearBtn = header?.querySelector(
+      "[data-testid='clear-queue-button']",
+    ) as HTMLButtonElement | null;
+    expect(clearBtn).not.toBeNull();
+    expect(clearBtn?.disabled).toBe(true);
+  });
+
+  it("renders pending job cards with 96x54 thumbnail and pulsing status dot without static bullet", async () => {
+    await renderSidePanel({
+      activeJobId: "job-fetching",
+      jobs: [
+        makeJob({
+          jobId: "job-fetching",
+          video: makeVideo("pend123", "Pending Polish Video"),
+          stage: "fetching",
+          enqueuedAt: 1000,
+        }),
+      ],
+    });
+
+    const card = container?.querySelector("[data-testid='job-item-job-fetching']");
+    expect(card).not.toBeNull();
+
+    const thumb = card?.querySelector("img") as HTMLImageElement | null;
+    expect(thumb).not.toBeNull();
+    expect(thumb?.getAttribute("src")).toBe("https://i.ytimg.com/vi/pend123/mqdefault.jpg");
+    expect(thumb?.style.width).toBe("96px");
+    expect(thumb?.style.height).toBe("54px");
+
+    const pulseDot = card?.querySelector(".ytai-pulse-dot");
+    expect(pulseDot).not.toBeNull();
+    expect(pulseDot?.getAttribute("aria-hidden")).toBe("true");
+    expect(card?.textContent).not.toContain("●");
+    expect(card?.textContent).toContain("Fetching captions…");
+  });
+
+  it("makes ready job cards keyboard-accessible with role='button', tabIndex=0, Enter/Space activation, and isolates delete clicks", async () => {
+    const v1 = makeVideo("kbd1", "Keyboard Ready Video");
+    await renderSidePanel({
+      activeJobId: null,
+      jobs: [
+        makeJob({
+          jobId: "ready-kbd",
+          video: v1,
+          stage: "ready",
+          enqueuedAt: 1000,
+          completedAt: 1500,
+          result: makeResult(v1),
+        }),
+      ],
+    });
+
+    const getCard = () =>
+      container?.querySelector("[data-testid='job-item-ready-kbd']") as HTMLElement | null;
+
+    expect(getCard()?.getAttribute("role")).toBe("button");
+    expect(getCard()?.getAttribute("tabindex")).toBe("0");
+
+    // Enter activates selection -> Detail view
+    await act(async () => {
+      getCard()?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(container?.querySelector("[data-testid='detail-view']")).not.toBeNull();
+
+    // Return to Master
+    await act(async () => {
+      (
+        container?.querySelector("[data-testid='detail-back-button']") as HTMLButtonElement | null
+      )?.click();
+    });
+    expect(container?.querySelector("[data-testid='detail-view']")).toBeNull();
+
+    // Space activates selection and calls preventDefault()
+    let spaceEvent: KeyboardEvent | undefined;
+    await act(async () => {
+      spaceEvent = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+      getCard()?.dispatchEvent(spaceEvent);
+    });
+    expect(spaceEvent?.defaultPrevented).toBe(true);
+    expect(container?.querySelector("[data-testid='detail-view']")).not.toBeNull();
+  });
+
+  it("uses inline SVG icons instead of raw emojis in DetailView Settings button and background queue strip", async () => {
+    const v1 = makeVideo("det1", "Detail SVG Video");
+    const readyJob = makeJob({
+      jobId: "ready-1",
+      video: v1,
+      stage: "ready",
+      enqueuedAt: 1000,
+      completedAt: 1500,
+      result: makeResult(v1),
+    });
+    const pendingJob = makeJob({
+      jobId: "pending-2",
+      video: makeVideo("pend2", "Queued Background Video"),
+      stage: "analyzing",
+      enqueuedAt: 2000,
+    });
+
+    await renderSidePanel({
+      activeJobId: "pending-2",
+      jobs: [readyJob, pendingJob],
+    });
+
+    await act(async () => {
+      (
+        container?.querySelector("[data-testid='job-item-ready-1']") as HTMLElement | null
+      )?.click();
+    });
+
+    const detail = container?.querySelector("[data-testid='detail-view']");
+    expect(detail).not.toBeNull();
+
+    const settingsBtn = detail?.querySelector("[data-testid='open-options-button']");
+    expect(settingsBtn?.textContent).not.toContain("⚙️");
+    expect(settingsBtn?.querySelector("svg")).not.toBeNull();
+
+    const strip = detail?.querySelector("[data-testid='background-queue-strip']");
+    expect(strip?.textContent).not.toContain("⏳");
+    expect(strip?.querySelector("svg")).not.toBeNull();
+  });
+
+  it("defines pulsing dot animation and reduced-motion rules in sidepanel.css", () => {
+    const css = readFileSync(new URL("../sidepanel.css", import.meta.url), "utf8");
+    expect(css).toContain(".ytai-pulse-dot");
+    expect(css).toContain("@keyframes");
+    expect(css).toContain("prefers-reduced-motion: reduce");
+    expect(css).toContain(":focus-visible");
   });
 });

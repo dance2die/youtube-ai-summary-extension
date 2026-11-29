@@ -46,12 +46,24 @@ export default defineConfig({
     },
   },
   manifest: {
-    name: "YouTube AI Summaries (Side Panel Queue)",
+    name: "Local AI Summaries for YouTube",
     description:
       "Queue YouTube videos for on-device AI summaries, key moments, and verdicts in a Chrome/Edge Side Panel",
     version: "1.0.0",
+    icons: {
+      16: "icon/16.png",
+      32: "icon/32.png",
+      48: "icon/48.png",
+      128: "icon/128.png",
+    },
     action: {
-      default_title: "YouTube AI Summaries",
+      default_title: "Local AI Summaries for YouTube",
+      default_icon: {
+        16: "icon/16.png",
+        32: "icon/32.png",
+        48: "icon/48.png",
+        128: "icon/128.png",
+      },
     },
     permissions: [
       "contextMenus",

@@ -82,6 +82,37 @@ export function SettingsPanel() {
         margin: "0 auto",
       }}
     >
+      <style>{`
+        .ytai-opt-copy-btn {
+          transition: background-color 140ms ease, filter 140ms ease;
+        }
+        .ytai-opt-copy-btn:hover {
+          background-color: #0B57D0 !important;
+        }
+        .ytai-opt-copy-btn:focus-visible {
+          outline: 2px solid #A8C7FA;
+          outline-offset: 2px;
+        }
+        .ytai-opt-link {
+          text-decoration: none;
+          transition: color 140ms ease;
+        }
+        .ytai-opt-link:hover {
+          color: #D3E3FD !important;
+          text-decoration: underline;
+        }
+        .ytai-opt-link:focus-visible {
+          outline: 2px solid #A8C7FA;
+          outline-offset: 2px;
+          border-radius: 4px;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .ytai-opt-copy-btn,
+          .ytai-opt-link {
+            transition: none;
+          }
+        }
+      `}</style>
       <div
         style={{
           backgroundColor: "#1E1F22",
@@ -90,12 +121,27 @@ export function SettingsPanel() {
           padding: 20,
         }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <h2 style={{ margin: 0, fontSize: 18, color: "#A8C7FA" }}>
-            ✦ YouTube AI Insight Settings
-          </h2>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <img
+              src="/icon/32.png"
+              width={22}
+              height={22}
+              alt=""
+              aria-hidden="true"
+              style={{ display: "block", flexShrink: 0, borderRadius: 5 }}
+            />
+            <div>
+              <h2 style={{ margin: 0, fontSize: 18, color: "#E3E3E3", lineHeight: 1.25 }}>
+                Local AI Summaries for YouTube
+              </h2>
+              <div style={{ fontSize: 12, color: "#9AA0A6", marginTop: 2 }}>
+                Settings
+              </div>
+            </div>
+          </div>
           {savedToast && (
-            <span style={{ fontSize: 12, color: "#6DD58C" }}>✓ Saved</span>
+            <span style={{ fontSize: 12, color: "#6DD58C", flexShrink: 0 }}>✓ Saved</span>
           )}
         </div>
 
@@ -229,6 +275,7 @@ export function SettingsPanel() {
                 </code>
                 <button
                   type="button"
+                  className="ytai-opt-copy-btn"
                   onClick={() => void copyFlag(flag)}
                   style={{
                     background: "#0842A0",
@@ -249,6 +296,7 @@ export function SettingsPanel() {
               Chrome may not require a flag. If needed, check the current documentation and restart
               after changing a flag. Names and availability vary by version.{" "}
               <a
+                className="ytai-opt-link"
                 href="https://developer.chrome.com/docs/ai/prompt-api"
                 target="_blank"
                 rel="noreferrer"
@@ -280,6 +328,7 @@ export function SettingsPanel() {
                 </code>
                 <button
                   type="button"
+                  className="ytai-opt-copy-btn"
                   onClick={() => void copyFlag(flag)}
                   style={{
                     background: "#0842A0",
@@ -300,6 +349,7 @@ export function SettingsPanel() {
               If available, set Prompt API to <em>Enabled</em> and restart Edge. Names and availability
               vary by version.{" "}
               <a
+                className="ytai-opt-link"
                 href="https://learn.microsoft.com/en-us/microsoft-edge/web-platform/prompt-api"
                 target="_blank"
                 rel="noreferrer"
@@ -310,6 +360,19 @@ export function SettingsPanel() {
             </div>
           </div>
         </div>
+
+        <footer
+          style={{
+            marginTop: 16,
+            paddingTop: 12,
+            borderTop: "1px solid #33363A",
+            fontSize: 11,
+            color: "#9AA0A6",
+            lineHeight: 1.45,
+          }}
+        >
+          Independent extension. Not affiliated with, endorsed by, or sponsored by Google LLC or YouTube. YouTube is a trademark of Google LLC.
+        </footer>
       </div>
     </div>
   );

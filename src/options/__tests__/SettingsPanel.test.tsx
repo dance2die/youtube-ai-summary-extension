@@ -176,4 +176,19 @@ describe("built-in AI setup guidance", () => {
     expect((syncStore[SETTINGS_STORAGE_KEY] as { maxSavedSummaries: number }).maxSavedSummaries).toBe(1);
     expect(input?.value).toBe("1");
   });
+
+  it("renders updated heading with extension icon and non-affiliation disclaimer footer", async () => {
+    const text = await renderSettings("available");
+    expect(text).toContain("Local AI Summaries for YouTube");
+    expect(text).not.toContain("✦ YouTube AI Insight Settings");
+
+    const icon = container?.querySelector('img[src="/icon/32.png"]') as HTMLImageElement | null;
+    expect(icon).not.toBeNull();
+    expect(icon?.getAttribute("alt")).toBe("");
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+
+    expect(text).toContain(
+      "Independent extension. Not affiliated with, endorsed by, or sponsored by Google LLC or YouTube. YouTube is a trademark of Google LLC.",
+    );
+  });
 });

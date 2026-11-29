@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AddToYouTubeQueueResponse, ExtensionMessage } from "../shared/types";
 import { DetailView } from "./DetailView";
 import { isPendingStage, MasterList } from "./MasterList";
+import "./sidepanel.css";
 import { useActiveYouTubeTab } from "./useActiveYouTubeTab";
 import { useSessionQueue } from "./useSessionQueue";
 import { useTabZoom } from "./useTabZoom";
@@ -154,16 +155,29 @@ export function SidePanelApp() {
                 margin: 0,
                 fontSize: "0.9375rem",
                 fontWeight: 600,
-                color: "#A8C7FA",
+                color: "#E3E3E3",
+                display: "flex",
+                alignItems: "center",
+                gap: 7,
               }}
             >
-              ✦ AI Summaries
+              <img
+                src="/icon/32.png"
+                width={18}
+                height={18}
+                alt=""
+                aria-hidden="true"
+                style={{ display: "block", flexShrink: 0, borderRadius: 4 }}
+              />
+              <span>Local AI Summaries</span>
             </h1>
 
             <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
               <button
                 type="button"
+                className="ytai-btn"
                 data-testid="clear-queue-button"
+                disabled={queue.jobs.length === 0}
                 onClick={clearAll}
                 style={{
                   background: "#282A2E",
@@ -172,7 +186,8 @@ export function SidePanelApp() {
                   borderRadius: 8,
                   padding: "4px 10px",
                   fontSize: "0.75rem",
-                  cursor: "pointer",
+                  opacity: queue.jobs.length === 0 ? 0.45 : 1,
+                  cursor: queue.jobs.length === 0 ? "not-allowed" : "pointer",
                 }}
               >
                 Clear
@@ -180,6 +195,7 @@ export function SidePanelApp() {
 
               <button
                 type="button"
+                className="ytai-icon-btn"
                 data-testid="open-options-button"
                 aria-label="Settings"
                 title="Settings"
@@ -190,11 +206,24 @@ export function SidePanelApp() {
                   borderRadius: 8,
                   color: "#E3E3E3",
                   cursor: "pointer",
-                  padding: "4px 8px",
-                  fontSize: "0.875rem",
+                  padding: "5px 7px",
                 }}
               >
-                ⚙️
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  style={{ display: "block" }}
+                >
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                </svg>
               </button>
             </div>
           </header>

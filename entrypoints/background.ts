@@ -90,11 +90,16 @@ function createContextMenuIdempotently(): void {
   }
 }
 
+const BADGE_BG_COLOR = "#1E1F22";
+const BADGE_TEXT_COLOR = "#FFFFFF";
+
 async function syncBadge(state: SessionQueueState): Promise<void> {
   const pending = getPendingCount(state);
   const text = pending > 0 ? String(pending) : "";
   try {
     await chrome.action?.setBadgeText?.({ text });
+    await chrome.action?.setBadgeBackgroundColor?.({ color: BADGE_BG_COLOR });
+    await chrome.action?.setBadgeTextColor?.({ color: BADGE_TEXT_COLOR });
   } catch {
     // Ignore badge errors in headless/unsupported contexts
   }

@@ -185,37 +185,55 @@ export function MasterList({
                 backgroundColor: "#1E1F22",
                 border: "1px solid #444746",
                 borderRadius: 12,
-                padding: 12,
+                padding: 10,
                 display: "flex",
-                flexDirection: "column",
-                gap: 6,
+                gap: 10,
+                alignItems: "flex-start",
               }}
             >
+              <VideoThumbnail
+                videoId={job.video.videoId}
+                title={getDisplayTitle(job.video)}
+                width={96}
+                height={54}
+              />
+
               <div
                 style={{
-                  fontSize: "0.8125rem",
-                  fontWeight: 600,
-                  color: "#E3E3E3",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  display: "-webkit-box",
-                  WebkitLineClamp: 2,
-                  WebkitBoxOrient: "vertical",
-                }}
-              >
-                {getDisplayTitle(job.video)}
-              </div>
-              <div
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
+                  flex: 1,
+                  minWidth: 0,
+                  display: "flex",
+                  flexDirection: "column",
                   gap: 6,
-                  fontSize: "0.75rem",
-                  color: "#A8C7FA",
                 }}
               >
-                <span aria-hidden="true">●</span>
-                <span>{getStageLabel(job.stage)}</span>
+                <div
+                  style={{
+                    fontSize: "0.8125rem",
+                    fontWeight: 600,
+                    color: "#E3E3E3",
+                    lineHeight: 1.35,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    display: "-webkit-box",
+                    WebkitLineClamp: 2,
+                    WebkitBoxOrient: "vertical",
+                  }}
+                >
+                  {getDisplayTitle(job.video)}
+                </div>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    fontSize: "0.75rem",
+                    color: "#A8C7FA",
+                  }}
+                >
+                  <span className="ytai-pulse-dot" aria-hidden="true" />
+                  <span>{getStageLabel(job.stage)}</span>
+                </div>
               </div>
             </div>
           );
@@ -228,7 +246,25 @@ export function MasterList({
           <div
             key={job.jobId}
             data-testid={`job-item-${job.jobId}`}
+            className={isReady ? "ytai-card--ready" : undefined}
+            role={isReady ? "button" : undefined}
+            tabIndex={isReady ? 0 : undefined}
             onClick={isReady ? () => onSelectJob(job.jobId) : undefined}
+            onKeyDown={
+              isReady
+                ? (e) => {
+                    if ((e.target as HTMLElement | null)?.closest("button")) {
+                      return;
+                    }
+                    if (e.key === "Enter" || e.key === " ") {
+                      if (e.key === " ") {
+                        e.preventDefault();
+                      }
+                      onSelectJob(job.jobId);
+                    }
+                  }
+                : undefined
+            }
             style={{
               backgroundColor: "#1E1F22",
               border: "1px solid #444746",
@@ -274,6 +310,7 @@ export function MasterList({
 
                 <button
                   type="button"
+                  className="ytai-delete-btn"
                   data-testid={`delete-job-${job.jobId}`}
                   aria-label={`Delete ${getDisplayTitle(job.video)}`}
                   title="Delete"

@@ -1,0 +1,160 @@
+@keyframes ytai-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.8);
+  }
+}
+
+.ytai-pulse-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background-color: #a8c7fa;
+  flex-shrink: 0;
+  animation: ytai-pulse 1.4s ease-in-out infinite;
+}
+
+.ytai-card--ready {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    transform 140ms ease;
+}
+
+.ytai-card--ready:hover {
+  background-color: #25272b !important;
+  border-color: #666a70 !important;
+}
+
+.ytai-card--ready:focus-visible {
+  outline: 2px solid #a8c7fa;
+  outline-offset: 2px;
+  border-color: #a8c7fa !important;
+}
+
+.ytai-btn {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    opacity 140ms ease;
+}
+
+.ytai-btn:hover:not(:disabled) {
+  background-color: #35383e !important;
+  border-color: #666a70 !important;
+}
+
+.ytai-btn:focus-visible {
+  outline: 2px solid #a8c7fa;
+  outline-offset: 2px;
+}
+
+.ytai-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed !important;
+}
+
+.ytai-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.ytai-icon-btn:hover {
+  background-color: #282a2e !important;
+  border-color: #666a70 !important;
+  color: #ffffff !important;
+}
+
+.ytai-icon-btn:focus-visible {
+  outline: 2px solid #a8c7fa;
+  outline-offset: 2px;
+}
+
+.ytai-delete-btn {
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+.ytai-delete-btn:hover {
+  background-color: rgba(255, 255, 255, 0.1) !important;
+  color: #ffffff !important;
+}
+
+.ytai-delete-btn:focus-visible {
+  outline: 2px solid #a8c7fa;
+  outline-offset: 1px;
+}
+
+.ytai-floating-back {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.ytai-floating-back:hover {
+  background-color: #35383e !important;
+  border-color: #8ab4f8 !important;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.6) !important;
+}
+
+.ytai-floating-back:focus-visible {
+  outline: 2px solid #a8c7fa;
+  outline-offset: 2px;
+}
+
+.ytai-link {
+  transition: color 140ms ease;
+}
+
+.ytai-link:hover {
+  color: #d3e3fd !important;
+  text-decoration: underline !important;
+}
+
+.ytai-link:focus-visible {
+  outline: 2px solid #a8c7fa;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.ytai-queue-strip {
+  transition: background-color 140ms ease;
+}
+
+.ytai-queue-strip:hover {
+  background-color: #26365e !important;
+}
+
+.ytai-queue-strip:focus-visible {
+  outline: 2px solid #a8c7fa;
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ytai-pulse-dot {
+    animation: none;
+  }
+
+  .ytai-card--ready,
+  .ytai-btn,
+  .ytai-icon-btn,
+  .ytai-delete-btn,
+  .ytai-floating-back,
+  .ytai-link,
+  .ytai-queue-strip {
+    transition: none;
+  }
+}

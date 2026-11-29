@@ -56,6 +56,16 @@ export function showQueueToast(
   const accent = STATUS_ACCENTS[status];
   const style = document.createElement("style");
   style.textContent = `
+    @keyframes ytai-toast-in {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
     .toast {
       display: flex;
       align-items: flex-start;
@@ -71,6 +81,12 @@ export function showQueueToast(
       font-size: 13px;
       line-height: 1.4;
       pointer-events: none;
+      animation: ytai-toast-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .toast {
+        animation: none;
+      }
     }
     .dot {
       width: 8px;

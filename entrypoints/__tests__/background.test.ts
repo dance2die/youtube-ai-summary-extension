@@ -62,6 +62,8 @@ interface MockChromeEnv {
   sessionStore: Record<string, unknown>;
   syncStore: Record<string, unknown>;
   badgeTexts: string[];
+  badgeBgColors: string[];
+  badgeTextColors: string[];
   panelBehaviorCalls: Array<{ openPanelOnActionClick: boolean }>;
   contextMenuCreateCalls: Array<Record<string, unknown>>;
   contextMenuUpdateCalls: Array<{ id: string; props: Record<string, unknown> }>;
@@ -94,6 +96,8 @@ function createMockChrome(initialSession?: SessionQueueState, initialSettings?: 
   const onSyncChangedListeners: SyncChangeListener[] = [];
 
   const badgeTexts: string[] = [];
+  const badgeBgColors: string[] = [];
+  const badgeTextColors: string[] = [];
   const panelBehaviorCalls: Array<{ openPanelOnActionClick: boolean }> = [];
   const contextMenuCreateCalls: Array<Record<string, unknown>> = [];
   const contextMenuUpdateCalls: Array<{ id: string; props: Record<string, unknown> }> = [];
@@ -103,6 +107,8 @@ function createMockChrome(initialSession?: SessionQueueState, initialSettings?: 
     sessionStore,
     syncStore,
     badgeTexts,
+    badgeBgColors,
+    badgeTextColors,
     panelBehaviorCalls,
     contextMenuCreateCalls,
     contextMenuUpdateCalls,
@@ -161,6 +167,12 @@ function createMockChrome(initialSession?: SessionQueueState, initialSettings?: 
     action: {
       setBadgeText: mock(async ({ text }: { text: string }) => {
         badgeTexts.push(text);
+      }),
+      setBadgeBackgroundColor: mock(async ({ color }: { color: string }) => {
+        badgeBgColors.push(color);
+      }),
+      setBadgeTextColor: mock(async ({ color }: { color: string }) => {
+        badgeTextColors.push(color);
       }),
     },
     contextMenus: {
@@ -640,5 +652,37 @@ describe("entrypoints/background.ts orchestration", () => {
 
     expect(receivedOffscreenMsgs).toHaveLength(1);
     expect(receivedOffscreenMsgs[0]?.prefetchedVideoData).toEqual(prefetched);
+  });
+
+  it("sets high-contrast badge background (#1E1F22) and text color (#FFFFFF) when syncing badge", async () => {
+    const env = createMockChrome();
+    env.runOffscreenHandler = () => new Promise(() => {});
+
+    const { registerBackgroundListeners } = await import("../background");
+    registerBackgroundListeners();
+    await flushMicrotasks();
+
+    await env.sendRuntimeMessage({
+      type: "ENQUEUE_VIDEO",
+      video: makeVideo("badge1"),
+    });
+    await flushMicrotasks();
+
+    expect(env.badgeTexts).toContain("1");
+    expect(env.badgeBgColors).toContain("#1E1F22");
+    expect(env.badgeTextColors).toContain("#FFFFFF");
+
+    // Also gracefully handles browsers without chrome.action.setBadgeTextColor
+    const chromeMock = g.chrome as { action: { setBadgeTextColor?: unknown } };
+    delete chromeMock.action.setBadgeTextColor;
+
+    await env.sendRuntimeMessage({
+      type: "ENQUEUE_VIDEO",
+      video: makeVideo("badge2"),
+    });
+    await flushMicrotasks();
+
+    expect(env.badgeTexts).toContain("2");
+    expect(env.badgeBgColors[env.badgeBgColors.length - 1]).toBe("#1E1F22");
   });
 });

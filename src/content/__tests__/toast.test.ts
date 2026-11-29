@@ -64,4 +64,16 @@ describe("In-page Shadow-DOM Queue Toast", () => {
 
     expect(document.getElementById(TOAST_HOST_ID)).toBeNull();
   });
+
+  it("includes entrance animation keyframes and reduced-motion media query in Shadow DOM styles", () => {
+    showQueueToast("queued", "Animated Video");
+
+    const host = document.getElementById(TOAST_HOST_ID);
+    const styleEl = host?.shadowRoot?.querySelector("style");
+    const css = styleEl?.textContent ?? "";
+
+    expect(css).toContain("@keyframes ytai-toast-in");
+    expect(css).toContain("animation:");
+    expect(css).toContain("prefers-reduced-motion: reduce");
+  });
 });
