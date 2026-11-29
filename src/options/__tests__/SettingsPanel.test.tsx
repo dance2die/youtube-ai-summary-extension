@@ -191,4 +191,69 @@ describe("built-in AI setup guidance", () => {
       "Independent extension. Not affiliated with, endorsed by, or sponsored by Google LLC or YouTube. YouTube is a trademark of Google LLC.",
     );
   });
+
+  it("includes 2-step model download instructions with on-device-internals URLs and browser tab switcher", async () => {
+    await renderSettings("downloadable");
+
+    const chromeTab = container?.querySelector('[data-testid="browser-tab-chrome"]') as HTMLButtonElement | null;
+    const edgeTab = container?.querySelector('[data-testid="browser-tab-edge"]') as HTMLButtonElement | null;
+    expect(chromeTab).not.toBeNull();
+    expect(edgeTab).not.toBeNull();
+
+    const chromePanel = container?.querySelector('[data-testid="browser-panel-chrome"]') as HTMLElement | null;
+    const edgePanel = container?.querySelector('[data-testid="browser-panel-edge"]') as HTMLElement | null;
+    expect(chromePanel).not.toBeNull();
+    expect(edgePanel).not.toBeNull();
+
+    // Default (non-Edge UA) shows Chrome panel and hides Edge panel
+    expect(chromeTab?.getAttribute("aria-selected")).toBe("true");
+    expect(chromePanel?.hidden).toBe(false);
+    expect(edgePanel?.hidden).toBe(true);
+
+    expect(chromePanel?.textContent).toContain("chrome://on-device-internals");
+    expect(chromePanel?.textContent).toContain("Broker State");
+    expect(chromePanel?.textContent).toContain("prompt_api");
+    expect(chromePanel?.textContent).toContain("nano_v3_gpu_component");
+
+    // Switch to Edge tab
+    await act(async () => {
+      edgeTab?.click();
+    });
+    expect(edgeTab?.getAttribute("aria-selected")).toBe("true");
+    expect(edgePanel?.hidden).toBe(false);
+    expect(chromePanel?.hidden).toBe(true);
+
+    expect(edgePanel?.textContent).toContain("edge://on-device-internals");
+    expect(edgePanel?.textContent).toContain("Broker State");
+    expect(edgePanel?.textContent).toContain("prompt_api");
+    expect(edgePanel?.textContent).toContain("edge_base_model");
+  });
+
+  it("re-checks Built-in AI availability when the Refresh button is clicked", async () => {
+    let currentStatus = "downloadable";
+    Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, value: true });
+    Object.defineProperty(globalThis, "LanguageModel", {
+      configurable: true,
+      value: { availability: async () => currentStatus },
+    });
+
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => {
+      root?.render(<SettingsPanel />);
+    });
+
+    expect(container.textContent).toContain("Model download required");
+
+    const refreshBtn = container.querySelector('[data-testid="refresh-ai-status"]') as HTMLButtonElement | null;
+    expect(refreshBtn).not.toBeNull();
+
+    currentStatus = "available";
+    await act(async () => {
+      refreshBtn?.click();
+    });
+
+    expect(container.textContent).toContain("Available in settings page");
+  });
 });

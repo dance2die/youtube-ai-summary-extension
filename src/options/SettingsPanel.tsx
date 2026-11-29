@@ -12,9 +12,59 @@ import {
   saveSettings,
 } from "../shared/storage";
 
-const CHROME_FLAGS = ["chrome://flags/#prompt-api"];
+type BrowserTab = "chrome" | "edge";
 
-const EDGE_FLAGS = ["edge://flags/#edge-prompt-api"];
+interface BrowserGuideConfig {
+  id: BrowserTab;
+  label: string;
+  flagUrl: string;
+  flagNote: string;
+  internalsUrl: string;
+  modelAssetName: string;
+  requirementHint: string;
+  docsLabel: string;
+  docsUrl: string;
+}
+
+const BROWSER_GUIDES: Record<BrowserTab, BrowserGuideConfig> = {
+  chrome: {
+    id: "chrome",
+    label: "Google Chrome",
+    flagUrl: "chrome://flags/#prompt-api",
+    flagNote:
+      "Chrome may not require a flag. If needed, enable it and restart Chrome. Names and availability vary by version.",
+    internalsUrl: "chrome://on-device-internals",
+    modelAssetName: "nano_v3_gpu_component",
+    requirementHint:
+      "Requires a capable GPU/device and ~20 GiB free disk space.",
+    docsLabel: "Official Chrome Docs ↗",
+    docsUrl: "https://developer.chrome.com/docs/ai/prompt-api",
+  },
+  edge: {
+    id: "edge",
+    label: "Microsoft Edge",
+    flagUrl: "edge://flags/#edge-prompt-api",
+    flagNote:
+      "If available, set Prompt API to Enabled and restart Edge. Names and availability vary by version.",
+    internalsUrl: "edge://on-device-internals",
+    modelAssetName: "edge_base_model",
+    requirementHint:
+      "Requires a capable device and ~20 GiB free disk space.",
+    docsLabel: "Official Edge Docs ↗",
+    docsUrl:
+      "https://learn.microsoft.com/en-us/microsoft-edge/web-platform/prompt-api",
+  },
+};
+
+function detectDefaultBrowserTab(): BrowserTab {
+  if (
+    typeof navigator !== "undefined" &&
+    /\bEdg\//.test(navigator.userAgent ?? "")
+  ) {
+    return "edge";
+  }
+  return "chrome";
+}
 
 export function SettingsPanel() {
   const [useBuiltInAI, setUseBuiltInAI] = useState(DEFAULT_SETTINGS.useBuiltInAI);
@@ -22,8 +72,15 @@ export function SettingsPanel() {
     DEFAULT_SETTINGS.maxSavedSummaries,
   );
   const [aiStatus, setAiStatus] = useState<BuiltInAIStatus | "checking">("checking");
+  const [activeBrowser, setActiveBrowser] = useState<BrowserTab>(detectDefaultBrowserTab);
   const [copiedFlag, setCopiedFlag] = useState<string | null>(null);
   const [savedToast, setSavedToast] = useState(false);
+
+  async function refreshAIStatus() {
+    setAiStatus("checking");
+    const status = await checkBuiltInAIAvailability();
+    setAiStatus(status);
+  }
 
   useEffect(() => {
     void getSettings().then((s) => {
@@ -106,9 +163,21 @@ export function SettingsPanel() {
           outline-offset: 2px;
           border-radius: 4px;
         }
+        .ytai-opt-secondary-btn {
+          transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+        }
+        .ytai-opt-secondary-btn:hover:not(:disabled) {
+          background-color: #35383D !important;
+          border-color: #6B6F76 !important;
+        }
+        .ytai-opt-secondary-btn:focus-visible {
+          outline: 2px solid #A8C7FA;
+          outline-offset: 2px;
+        }
         @media (prefers-reduced-motion: reduce) {
           .ytai-opt-copy-btn,
-          .ytai-opt-link {
+          .ytai-opt-link,
+          .ytai-opt-secondary-btn {
             transition: none;
           }
         }
@@ -236,129 +305,221 @@ export function SettingsPanel() {
 
           <div
             style={{
-              display: "inline-block",
-              padding: "4px 10px",
-              borderRadius: 999,
-              fontSize: 12,
-              fontWeight: 500,
-              backgroundColor: statusBadge.bg,
-              color: statusBadge.fg,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              flexWrap: "wrap",
+              gap: 8,
               marginBottom: 12,
             }}
           >
-            {statusBadge.text}
+            <div
+              style={{
+                display: "inline-block",
+                padding: "4px 10px",
+                borderRadius: 999,
+                fontSize: 12,
+                fontWeight: 500,
+                backgroundColor: statusBadge.bg,
+                color: statusBadge.fg,
+              }}
+            >
+              {statusBadge.text}
+            </div>
+
+            <button
+              type="button"
+              className="ytai-opt-secondary-btn"
+              data-testid="refresh-ai-status"
+              disabled={aiStatus === "checking"}
+              onClick={() => void refreshAIStatus()}
+              style={{
+                background: "#1E1F22",
+                color: "#E3E3E3",
+                border: "1px solid #444746",
+                borderRadius: 8,
+                padding: "4px 10px",
+                fontSize: 11,
+                fontWeight: 600,
+                cursor: aiStatus === "checking" ? "default" : "pointer",
+                opacity: aiStatus === "checking" ? 0.6 : 1,
+              }}
+            >
+              {aiStatus === "checking" ? "Checking…" : "Refresh status"}
+            </button>
           </div>
 
-          <div style={{ fontSize: 12, color: "#C4C7C5", marginBottom: 10 }}>
+          <div style={{ fontSize: 12, color: "#C4C7C5", marginBottom: 12 }}>
             Offscreen availability may differ. This extension does not start the download when the model
-            is downloadable or downloading; check the browser's model status and setup guidance below.
+            is downloadable or downloading; follow the 2 steps below to enable the API and download your
+            browser's local model.
           </div>
 
-          <div style={{ fontSize: 12, color: "#C4C7C5", marginBottom: 10 }}>
-            <strong style={{ color: "#E3E3E3" }}>Google Chrome:</strong>
-            {CHROME_FLAGS.map((flag) => (
-              <div
-                key={flag}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 8,
-                  marginTop: 6,
-                  padding: "6px 8px",
-                  backgroundColor: "#1E1F22",
-                  borderRadius: 8,
-                }}
-              >
-                <code style={{ fontSize: 11, color: "#A8C7FA", overflowWrap: "anywhere" }}>
-                  {flag}
-                </code>
+          <div
+            role="tablist"
+            aria-label="Browser setup instructions"
+            style={{
+              display: "flex",
+              gap: 6,
+              marginBottom: 12,
+              padding: 4,
+              backgroundColor: "#1E1F22",
+              borderRadius: 10,
+              border: "1px solid #3C4043",
+            }}
+          >
+            {(["chrome", "edge"] as const).map((tabId) => {
+              const guide = BROWSER_GUIDES[tabId];
+              const isSelected = activeBrowser === tabId;
+              return (
                 <button
+                  key={tabId}
                   type="button"
-                  className="ytai-opt-copy-btn"
-                  onClick={() => void copyFlag(flag)}
+                  role="tab"
+                  id={`browser-tab-${tabId}`}
+                  data-testid={`browser-tab-${tabId}`}
+                  aria-selected={isSelected}
+                  aria-controls={`browser-panel-${tabId}`}
+                  className="ytai-opt-secondary-btn"
+                  onClick={() => setActiveBrowser(tabId)}
                   style={{
-                    background: "#0842A0",
-                    color: "#D3E3FD",
-                    border: "none",
-                    borderRadius: 6,
-                    padding: "4px 8px",
-                    fontSize: 11,
+                    flex: 1,
+                    background: isSelected ? "#2F3542" : "transparent",
+                    color: isSelected ? "#D3E3FD" : "#C4C7C5",
+                    border: isSelected ? "1px solid #5F8CE0" : "1px solid transparent",
+                    borderRadius: 7,
+                    padding: "6px 10px",
+                    fontSize: 12,
+                    fontWeight: 600,
                     cursor: "pointer",
-                    flexShrink: 0,
                   }}
                 >
-                  {copiedFlag === flag ? "Copied!" : "Copy"}
+                  {guide.label}
                 </button>
-              </div>
-            ))}
-            <div style={{ marginTop: 6 }}>
-              Chrome may not require a flag. If needed, check the current documentation and restart
-              after changing a flag. Names and availability vary by version.{" "}
-              <a
-                className="ytai-opt-link"
-                href="https://developer.chrome.com/docs/ai/prompt-api"
-                target="_blank"
-                rel="noreferrer"
-                style={{ color: "#A8C7FA" }}
-              >
-                Official Chrome Docs ↗
-              </a>
-            </div>
+              );
+            })}
           </div>
 
-          <div style={{ fontSize: 12, color: "#C4C7C5", marginTop: 12 }}>
-            <strong style={{ color: "#E3E3E3" }}>Microsoft Edge:</strong>
-            {EDGE_FLAGS.map((flag) => (
+          {(["chrome", "edge"] as const).map((tabId) => {
+            const guide = BROWSER_GUIDES[tabId];
+            const isSelected = activeBrowser === tabId;
+            return (
               <div
-                key={flag}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 8,
-                  marginTop: 6,
-                  padding: "6px 8px",
-                  backgroundColor: "#1E1F22",
-                  borderRadius: 8,
-                }}
+                key={tabId}
+                role="tabpanel"
+                id={`browser-panel-${tabId}`}
+                data-testid={`browser-panel-${tabId}`}
+                aria-labelledby={`browser-tab-${tabId}`}
+                hidden={!isSelected}
+                style={{ fontSize: 12, color: "#C4C7C5" }}
               >
-                <code style={{ fontSize: 11, color: "#A8C7FA", overflowWrap: "anywhere" }}>
-                  {flag}
-                </code>
-                <button
-                  type="button"
-                  className="ytai-opt-copy-btn"
-                  onClick={() => void copyFlag(flag)}
-                  style={{
-                    background: "#0842A0",
-                    color: "#D3E3FD",
-                    border: "none",
-                    borderRadius: 6,
-                    padding: "4px 8px",
-                    fontSize: 11,
-                    cursor: "pointer",
-                    flexShrink: 0,
-                  }}
+                <div style={{ marginBottom: 12 }}>
+                  <div style={{ fontWeight: 600, color: "#E3E3E3", marginBottom: 4 }}>
+                    Step 1 — Enable Prompt API
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      padding: "6px 8px",
+                      backgroundColor: "#1E1F22",
+                      borderRadius: 8,
+                    }}
+                  >
+                    <code style={{ fontSize: 11, color: "#A8C7FA", overflowWrap: "anywhere" }}>
+                      {guide.flagUrl}
+                    </code>
+                    <button
+                      type="button"
+                      className="ytai-opt-copy-btn"
+                      onClick={() => void copyFlag(guide.flagUrl)}
+                      style={{
+                        background: "#0842A0",
+                        color: "#D3E3FD",
+                        border: "none",
+                        borderRadius: 6,
+                        padding: "4px 8px",
+                        fontSize: 11,
+                        cursor: "pointer",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {copiedFlag === guide.flagUrl ? "Copied!" : "Copy"}
+                    </button>
+                  </div>
+                  <div style={{ marginTop: 6, lineHeight: 1.45 }}>{guide.flagNote}</div>
+                </div>
+
+                <div style={{ marginBottom: 10 }}>
+                  <div style={{ fontWeight: 600, color: "#E3E3E3", marginBottom: 4 }}>
+                    Step 2 — Download the On-Device Model
+                  </div>
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 8,
+                      padding: "6px 8px",
+                      backgroundColor: "#1E1F22",
+                      borderRadius: 8,
+                    }}
+                  >
+                    <code style={{ fontSize: 11, color: "#A8C7FA", overflowWrap: "anywhere" }}>
+                      {guide.internalsUrl}
+                    </code>
+                    <button
+                      type="button"
+                      className="ytai-opt-copy-btn"
+                      onClick={() => void copyFlag(guide.internalsUrl)}
+                      style={{
+                        background: "#0842A0",
+                        color: "#D3E3FD",
+                        border: "none",
+                        borderRadius: 6,
+                        padding: "4px 8px",
+                        fontSize: 11,
+                        cursor: "pointer",
+                        flexShrink: 0,
+                      }}
+                    >
+                      {copiedFlag === guide.internalsUrl ? "Copied!" : "Copy"}
+                    </button>
+                  </div>
+                  <ol style={{ margin: "6px 0 0", paddingLeft: 18, lineHeight: 1.5 }}>
+                    <li>
+                      Paste the URL above and open the <strong style={{ color: "#E3E3E3" }}>Broker State</strong> tab.
+                    </li>
+                    <li>
+                      Under <strong style={{ color: "#E3E3E3" }}>Use Cases</strong>, check{" "}
+                      <code style={{ fontSize: 11, color: "#A8C7FA" }}>prompt_api</code> to start downloading the model.
+                    </li>
+                    <li>
+                      Wait until{" "}
+                      <code style={{ fontSize: 11, color: "#A8C7FA" }}>{guide.modelAssetName}</code>{" "}
+                      reaches <strong style={{ color: "#E3E3E3" }}>100% (Ready)</strong>, then click{" "}
+                      <em>Refresh status</em> above.
+                    </li>
+                  </ol>
+                  <div style={{ marginTop: 6, fontSize: 11, color: "#9AA0A6" }}>
+                    {guide.requirementHint}
+                  </div>
+                </div>
+
+                <a
+                  className="ytai-opt-link"
+                  href={guide.docsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ color: "#A8C7FA", fontWeight: 600 }}
                 >
-                  {copiedFlag === flag ? "Copied!" : "Copy"}
-                </button>
+                  {guide.docsLabel}
+                </a>
               </div>
-            ))}
-            <div style={{ marginTop: 6 }}>
-              If available, set Prompt API to <em>Enabled</em> and restart Edge. Names and availability
-              vary by version.{" "}
-              <a
-                className="ytai-opt-link"
-                href="https://learn.microsoft.com/en-us/microsoft-edge/web-platform/prompt-api"
-                target="_blank"
-                rel="noreferrer"
-                style={{ color: "#A8C7FA" }}
-              >
-                Official Edge Docs ↗
-              </a>
-            </div>
-          </div>
+            );
+          })}
         </div>
 
         <footer
