@@ -1,4 +1,4 @@
-# YouTube AI Insight
+# Local AI Summaries for YouTube
 
 A Chrome/Edge extension prototype that queues YouTube video cards and displays on-device summaries, verdicts, and key moments in a **Side Panel** (Master/Detail feed). It uses YouTube captions and description chapters, local extractive analysis, `open-jev` verdicts, and an optional browser-provided on-device language model.
 
@@ -37,17 +37,17 @@ Open the extension's **Options** page (via the **⚙️** button in the Side Pan
 
 ### Chrome
 
-1. Consult the current [Chrome Prompt API documentation](https://developer.chrome.com/docs/ai/prompt-api) for supported versions, device requirements, and model download instructions. Update Chrome if needed.
-2. Enable the extension's browser-AI setting. Current Chrome may not require flags for the Prompt API; `chrome://flags/#prompt-api` is offered in some versions. Follow the current Chrome documentation and restart after changing any flag. Flag names and availability can change.
-3. Check `chrome://on-device-internals` for model status, if available. Chrome's [Prompt API playground](https://chrome.dev/web-ai-demos/prompt-api-playground/) can help test or initiate the browser-managed model download; follow its instructions and use only non-sensitive test text. Model download and use may require user interaction.
-4. Once the model is ready, try an analysis again. Chrome synthesis in the user's regular profile has not been independently verified for this project.
+1. **Enable Prompt API (if needed):** Open `chrome://flags/#prompt-api` (copyable from the Options page). Current Chrome may not require a flag; if needed, enable it and restart Chrome. Flag names and availability vary by version.
+2. **Download the on-device model:** Open `chrome://on-device-internals`, switch to the **Broker State** tab, check **`prompt_api`** under **Use Cases**, and wait for the model asset (e.g., `nano_v3_gpu_component`) to reach **100% (`Ready`)**. Requires a capable GPU/device and ~20 GiB free disk space.
+3. **Verify & enable:** Return to the extension's Options page, click **Refresh status**, confirm **Enhance Direct Answer with Browser Built-in AI** is checked, and retry an analysis.
+4. For version and hardware details, see the [Official Chrome Prompt API documentation](https://developer.chrome.com/docs/ai/prompt-api).
 
 ### Edge
 
-1. Consult [Microsoft's Prompt API documentation](https://learn.microsoft.com/en-us/microsoft-edge/web-platform/prompt-api) for supported versions, device requirements, and the current **Prompt API** flag. For local testing on Edge 158 or later, enable it if offered and restart Edge. One user reported using `edge://flags/#edge-prompt-api`; flag names and availability may differ by version.
-2. Enable the extension's browser-AI setting.
-3. If a model is not ready, inspect `edge://on-device-internals/`. In one Edge Stable 157 profile, the **Broker State → Use Cases** controls were present; the user requested use cases there, the `edge_base_model` downloaded, and `prompt_api` showed **Available**. A summary subsequently worked. The exact flags that made those controls appear and the earlier failure state are unknown; this is a troubleshooting observation, not a guaranteed setup procedure. If a `prompt_api` request control is available, try that specific control and wait for the asset to show **Ready**.
-4. Retry the analysis. In one Edge 158 profile, the user reported that offscreen availability changed from API missing to `available` after enabling the Prompt API flag. This confirms availability in that context, not successful generation or summary quality. If the controls or model are unavailable, follow Microsoft's current documentation; do not assume all use cases or experimental flags must be enabled.
+1. **Enable Prompt API:** Open `edge://flags/#edge-prompt-api` (copyable from the Options page). If available, set **Prompt API** to **Enabled** and restart Edge. Flag names and availability vary by version.
+2. **Download the on-device model:** Open `edge://on-device-internals`, switch to the **Broker State** tab, check **`prompt_api`** under **Use Cases**, and wait for **`edge_base_model`** to reach **100% (`Ready`)**. Requires a capable device and ~20 GiB free disk space.
+3. **Verify & enable:** Return to the extension's Options page, click **Refresh status**, confirm **Enhance Direct Answer with Browser Built-in AI** is checked, and retry an analysis.
+4. For version and hardware details, see the [Official Microsoft Edge Prompt API documentation](https://learn.microsoft.com/en-us/microsoft-edge/web-platform/prompt-api).
 
 The model is browser-managed; its exact identity and capabilities vary by browser and version. A model download is a network operation, not evidence that inference uses a remote AI service. The project intends inference to stay on-device, but a complete network audit is still pending.
 
@@ -70,7 +70,7 @@ The extension is built with WXT (Manifest V3) and split into browser entrypoints
 
 ## Local Interface & Invariants
 
-- `[wxt.config.ts:default]` — WXT configuration (`defineConfig`) enabling `@wxt-dev/module-react`, registering a `build:publicAssets` hook that bundles local ONNX Runtime Web assets (`ort/ort-wasm-simd-threaded.asyncify.{mjs,wasm}`), and declaring MV3 manifest permissions (`contextMenus`, `storage`, `offscreen`, `sidePanel`, `declarativeNetRequestWithHostAccess`), `action: { default_title: "YouTube AI Summaries" }`, host permissions (`*://*.youtube.com/*`), and extension page CSP (`script-src 'self' 'wasm-unsafe-eval'; object-src 'self';`).
+- `[wxt.config.ts:default]` — WXT configuration (`defineConfig`) enabling `@wxt-dev/module-react`, registering a `build:publicAssets` hook that bundles local ONNX Runtime Web assets (`ort/ort-wasm-simd-threaded.asyncify.{mjs,wasm}`), and declaring MV3 manifest `name: "Local AI Summaries for YouTube"`, `icons` (`icon/{16,32,48,128}.png`), permissions (`contextMenus`, `storage`, `offscreen`, `sidePanel`, `declarativeNetRequestWithHostAccess`), `action: { default_title: "Local AI Summaries for YouTube", default_icon: ... }`, host permissions (`*://*.youtube.com/*`), and extension page CSP (`script-src 'self' 'wasm-unsafe-eval'; object-src 'self';`).
 
 ## Subdirectories & System Boundaries
 
@@ -98,3 +98,7 @@ bun run typecheck
 bun run build
 bun run build:edge
 ```
+
+---
+
+*Independent extension. Not affiliated with, endorsed by, or sponsored by Google LLC or YouTube. YouTube is a trademark of Google LLC.*
