@@ -7,6 +7,7 @@ import {
   setCachedVideoTarget,
 } from "../src/content/youtube-dom";
 import { requestAddToYouTubeQueue } from "../src/content/youtube-queue-client";
+import { fetchYouTubeTranscriptFromTab } from "../src/content/youtube-transcript";
 import type {
   AddToYouTubeQueueResponse,
   EnqueueStatus,
@@ -118,6 +119,12 @@ export default defineContentScript({
             ok: false,
             error: "Could not add video to YouTube queue.",
           } satisfies AddToYouTubeQueueResponse),
+        );
+        return true;
+      }
+      if (message.type === "FETCH_YOUTUBE_TRANSCRIPT") {
+        fetchYouTubeTranscriptFromTab(message.videoId, message.preferredLang).then(sendResponse, () =>
+          sendResponse({ segments: null, chapters: [] }),
         );
         return true;
       }

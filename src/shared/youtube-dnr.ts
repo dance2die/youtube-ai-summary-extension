@@ -2,7 +2,8 @@ export const YOUTUBE_INNERTUBE_DNR_RULE_ID = 1;
 
 /**
  * Strips `Origin` and `Referer` headers from extension-initiated YouTube Innertube
- * `/youtubei/v1/player` POST requests so YouTube does not reject offscreen requests
+ * `/youtubei/v1/` POST requests (such as `/youtubei/v1/player` and
+ * `/youtubei/v1/get_transcript`) so YouTube does not reject offscreen requests
  * with 403 Forbidden due to `Origin: chrome-extension://<id>`.
  */
 export async function ensureYouTubeInnertubeHeaderRule(): Promise<boolean> {
@@ -30,7 +31,7 @@ export async function ensureYouTubeInnertubeHeaderRule(): Promise<boolean> {
             ],
           },
           condition: {
-            urlFilter: "||youtube.com/youtubei/v1/player",
+            urlFilter: "||youtube.com/youtubei/v1/",
             initiatorDomains: [extensionId],
             resourceTypes: ["xmlhttprequest", "other"],
           },

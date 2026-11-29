@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import type {
   ExtensionMessage,
   ExtensionSettings,
+  PrefetchedYouTubeVideoData,
   TimestampBullet,
   TranscriptSegment,
   VideoMetadata,
@@ -38,7 +39,13 @@ let mockFetchVideoDataImpl: (
 let mockClassifyTopicImpl: (title: string, transcriptText: string) => Promise<string> =
   async () => "Tech & Science";
 
-let mockExtractAnswerImpl: () => { directAnswer: string; keyMoments: TimestampBullet[] } =
+let mockExtractAnswerImpl: (
+  title: string,
+  segments: TranscriptSegment[],
+  intent: string,
+  outputLang: string,
+  chapters: TimestampBullet[],
+) => { directAnswer: string; keyMoments: TimestampBullet[] } =
   () => ({
     directAnswer: "Extractive answer from captions.",
     keyMoments: [{ seconds: 5, timeLabel: "00:05", text: "The experiment actually worked." }],
@@ -58,9 +65,15 @@ mock.module("../desert-ant", () => ({
     callOrder.push("classifyTopicWithGist");
     return mockClassifyTopicImpl(title, transcriptText);
   },
-  extractAnswerAndKeyMoments: () => {
+  extractAnswerAndKeyMoments: (
+    title: string,
+    segments: TranscriptSegment[],
+    intent: string,
+    outputLang: string,
+    chapters: TimestampBullet[],
+  ) => {
     callOrder.push("extractAnswerAndKeyMoments");
-    return mockExtractAnswerImpl();
+    return mockExtractAnswerImpl(title, segments, intent, outputLang, chapters);
   },
 }));
 
@@ -410,6 +423,125 @@ describe("analyzeVideoPipeline", () => {
     expect(falsyRes.fallback?.summarySource).toBe("builtin-ai");
     expect(falsyRes.fallback?.verdictSource).toBe("fallback");
     expect(falsyRes.fallback?.reasons.length).toBe(1);
+  });
+
+  it("uses prefetchedVideoData segments and chapters directly without calling fetchYouTubeVideoData", async () => {
+    const prefetched: PrefetchedYouTubeVideoData = {
+      segments: [
+        { startSeconds: 12, endSeconds: 20, text: "Prefetched transcript line." },
+      ],
+      chapters: [
+        { seconds: 0, timeLabel: "00:00", text: "Intro" },
+        { seconds: 12, timeLabel: "00:12", text: "Result" },
+      ],
+      title: "Prefetched Title",
+    };
+
+    let fetchCalls = 0;
+    mockFetchVideoDataImpl = async () => {
+      fetchCalls += 1;
+      throw new Error("fetchYouTubeVideoData should not be called");
+    };
+
+    let seenTranscriptText = "";
+    mockClassifyTopicImpl = async (_title, transcriptText) => {
+      seenTranscriptText = transcriptText;
+      return "Tech & Science";
+    };
+
+    let seenSegments: TranscriptSegment[] = [];
+    let seenChapters: TimestampBullet[] = [];
+    mockExtractAnswerImpl = (_title, segments, _intent, _outputLang, chapters) => {
+      seenSegments = segments;
+      seenChapters = chapters;
+      return {
+        directAnswer: "Answer from prefetched segments.",
+        keyMoments: chapters,
+      };
+    };
+
+    const result = await analyzeVideoPipeline(
+      SAMPLE_VIDEO,
+      { useBuiltInAI: false, maxSavedSummaries: 20 },
+      undefined,
+      prefetched,
+    );
+
+    expect(fetchCalls).toBe(0);
+    expect(callOrder).not.toContain("fetchYouTubeVideoData");
+    expect(result.transcriptSource).toBe("youtube-captions");
+    expect(result.fallback.reasons).not.toContain(
+      "No captions available — metadata fallback used",
+    );
+    expect(seenTranscriptText).toBe("Prefetched transcript line.");
+    expect(seenSegments).toEqual(prefetched.segments!);
+    expect(seenChapters).toEqual(prefetched.chapters);
+    // Page-provided title is preserved
+    expect(result.video.title).toBe(SAMPLE_VIDEO.title);
+  });
+
+  it("recovers missing title from prefetchedVideoData without calling fetchYouTubeVideoData", async () => {
+    const prefetched: PrefetchedYouTubeVideoData = {
+      segments: [{ startSeconds: 5, endSeconds: 15, text: "한국어 자막입니다." }],
+      chapters: [],
+      title: "일본은 경로까지 공개하는데 왜 우리는 공개 못합니까?",
+    };
+
+    let fetchCalls = 0;
+    mockFetchVideoDataImpl = async () => {
+      fetchCalls += 1;
+      throw new Error("fetchYouTubeVideoData should not be called");
+    };
+
+    const titlesSeen: string[] = [];
+    mockClassifyTopicImpl = async (title) => {
+      titlesSeen.push(title);
+      return "News";
+    };
+
+    const result = await analyzeVideoPipeline(
+      { ...SAMPLE_VIDEO, title: "" },
+      { useBuiltInAI: false, maxSavedSummaries: 20 },
+      undefined,
+      prefetched,
+    );
+
+    expect(fetchCalls).toBe(0);
+    expect(result.transcriptSource).toBe("youtube-captions");
+    expect(result.video.title).toBe(prefetched.title!);
+    expect(result.outputLang).toBe("ko");
+    expect(titlesSeen).toEqual([prefetched.title!]);
+  });
+
+  it("falls back to fetchYouTubeVideoData when prefetchedVideoData is absent or has null/empty segments", async () => {
+    const cases: Array<PrefetchedYouTubeVideoData | undefined> = [
+      undefined,
+      { segments: null, chapters: [] },
+      { segments: [], chapters: [] },
+    ];
+
+    for (const prefetched of cases) {
+      callOrder.length = 0;
+      let fetchCalls = 0;
+      mockFetchVideoDataImpl = async () => {
+        fetchCalls += 1;
+        return {
+          segments: [{ startSeconds: 1, endSeconds: 5, text: "Fetched fallback segment." }],
+          chapters: [],
+        };
+      };
+
+      const result = await analyzeVideoPipeline(
+        SAMPLE_VIDEO,
+        { useBuiltInAI: false, maxSavedSummaries: 20 },
+        undefined,
+        prefetched,
+      );
+
+      expect(fetchCalls).toBe(1);
+      expect(callOrder).toContain("fetchYouTubeVideoData");
+      expect(result.transcriptSource).toBe("youtube-captions");
+    }
   });
 });
 

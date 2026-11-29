@@ -12,6 +12,16 @@ interface Json3Event {
   segs?: Array<{ utf8?: string }>;
 }
 
+interface TranscriptSegmentRenderer {
+  startMs?: string | number;
+  endMs?: string | number;
+  snippet?: {
+    runs?: Array<{ text?: string }>;
+  };
+}
+
+const DEFAULT_WEB_CLIENT_VERSION = "2.20250101.00.00";
+
 export interface YouTubeVideoData {
   segments: TranscriptSegment[] | null;
   chapters: TimestampBullet[];
@@ -100,14 +110,42 @@ export async function fetchYouTubeVideoData(
     console.warn("[YT-AI] Innertube video data fetch failed:", err);
   }
 
-  // Strategy 2: Watch page HTML fallback (when called from youtube.com content script)
+  // Strategy 2: Watch page HTML fallback (when called from youtube.com content script or with cookies)
   if (!segments) {
     try {
       const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
       const html = await fetch(watchUrl, { credentials: "include" }).then((r) => r.text());
-      const tracks = extractCaptionTracksFromText(html);
-      if (tracks && tracks.length > 0) {
-        segments = await downloadAndParseTrack(tracks, preferredLang);
+
+      // Recover title and chapters from embedded watch page videoDetails when Strategy 1 omitted them
+      if (!title || chapters.length === 0) {
+        const details = extractVideoDetailsFromHtml(html);
+        if (!title && details?.title?.trim()) {
+          title = details.title.trim();
+        }
+        if (chapters.length === 0 && details?.shortDescription) {
+          chapters = parseChaptersFromDescription(details.shortDescription);
+        }
+      }
+
+      // Strategy 2a: Authenticated WEB Innertube /youtubei/v1/get_transcript
+      const transcriptParams = extractTranscriptParamsFromHtml(html);
+      if (transcriptParams) {
+        const clientVersion = extractClientVersionFromHtml(html);
+        const apiKey = extractApiKeyFromHtml(html);
+        segments = await fetchTranscriptViaInnertube(
+          transcriptParams,
+          clientVersion,
+          apiKey,
+          preferredLang,
+        );
+      }
+
+      // Strategy 2b: Fallback to embedded captionTracks timedtext download
+      if (!segments) {
+        const tracks = extractCaptionTracksFromText(html);
+        if (tracks && tracks.length > 0) {
+          segments = await downloadAndParseTrack(tracks, preferredLang);
+        }
       }
     } catch (err) {
       console.warn("[YT-AI] Watch HTML caption fetch failed:", err);
@@ -234,6 +272,193 @@ function parseCaptionBody(textBody: string): TranscriptSegment[] | null {
   }
 
   return null;
+}
+
+function extractJsonObjectAfterMarker(text: string, marker: string): unknown | null {
+  let searchFrom = 0;
+  while (searchFrom < text.length) {
+    const idx = text.indexOf(marker, searchFrom);
+    if (idx === -1) return null;
+
+    const afterMarker = idx + marker.length;
+    const start = text.indexOf("{", afterMarker);
+    if (start === -1) return null;
+
+    if (text.slice(afterMarker, start).trim() !== "") {
+      searchFrom = afterMarker;
+      continue;
+    }
+
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let end = -1;
+
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === "{") {
+        depth++;
+      } else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          end = i + 1;
+          break;
+        }
+      }
+    }
+
+    if (end !== -1) {
+      try {
+        return JSON.parse(text.slice(start, end));
+      } catch {
+        // Try next occurrence if this one is not valid JSON
+      }
+    }
+
+    searchFrom = afterMarker;
+  }
+
+  return null;
+}
+
+function extractVideoDetailsFromHtml(
+  html: string,
+): { title?: string; shortDescription?: string } | null {
+  const parsed = extractJsonObjectAfterMarker(html, '"videoDetails":');
+  if (!parsed || typeof parsed !== "object") return null;
+  const record = parsed as Record<string, unknown>;
+  return {
+    title: typeof record.title === "string" ? record.title : undefined,
+    shortDescription: typeof record.shortDescription === "string" ? record.shortDescription : undefined,
+  };
+}
+
+function extractTranscriptParamsFromHtml(html: string): string | null {
+  const parsed = extractJsonObjectAfterMarker(html, '"getTranscriptEndpoint":');
+  if (parsed && typeof parsed === "object") {
+    const params = (parsed as Record<string, unknown>).params;
+    if (typeof params === "string" && params.length > 0) {
+      return params;
+    }
+  }
+  const match = /"getTranscriptEndpoint"\s*:\s*\{\s*"params"\s*:\s*"([^"]+)"/.exec(html);
+  return match?.[1] ?? null;
+}
+
+function extractClientVersionFromHtml(html: string): string {
+  const match = /"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"/.exec(html);
+  return match?.[1] || DEFAULT_WEB_CLIENT_VERSION;
+}
+
+function extractApiKeyFromHtml(html: string): string | null {
+  const match = /"INNERTUBE_API_KEY"\s*:\s*"([^"]+)"/.exec(html);
+  return match?.[1] ?? null;
+}
+
+async function fetchTranscriptViaInnertube(
+  params: string,
+  clientVersion: string,
+  apiKey: string | null,
+  preferredLang: OutputLang,
+): Promise<TranscriptSegment[] | null> {
+  try {
+    const endpoint = apiKey
+      ? `https://www.youtube.com/youtubei/v1/get_transcript?prettyPrint=false&key=${encodeURIComponent(apiKey)}`
+      : "https://www.youtube.com/youtubei/v1/get_transcript?prettyPrint=false";
+
+    const res = await fetch(endpoint, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: "WEB",
+            clientVersion,
+            hl: preferredLang === "ko" ? "ko" : "en",
+          },
+        },
+        params,
+      }),
+    });
+    if (!res.ok) return null;
+
+    const json: unknown = await res.json();
+    return parseGetTranscriptResponse(json);
+  } catch (err) {
+    console.warn("[YT-AI] Innertube get_transcript fetch failed:", err);
+    return null;
+  }
+}
+
+function collectTranscriptRenderers(node: unknown, out: TranscriptSegmentRenderer[]): void {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectTranscriptRenderers(item, out);
+    }
+    return;
+  }
+
+  const record = node as Record<string, unknown>;
+  if (Array.isArray(record.initialSegments)) {
+    for (const seg of record.initialSegments) {
+      if (seg && typeof seg === "object" && "transcriptSegmentRenderer" in seg) {
+        const renderer = (seg as { transcriptSegmentRenderer?: unknown }).transcriptSegmentRenderer;
+        if (renderer && typeof renderer === "object") {
+          out.push(renderer as TranscriptSegmentRenderer);
+        }
+      }
+    }
+    return;
+  }
+
+  for (const value of Object.values(record)) {
+    collectTranscriptRenderers(value, out);
+  }
+}
+
+function parseGetTranscriptResponse(data: unknown): TranscriptSegment[] | null {
+  const renderers: TranscriptSegmentRenderer[] = [];
+  collectTranscriptRenderers(data, renderers);
+  if (renderers.length === 0) return null;
+
+  const segments: TranscriptSegment[] = [];
+  for (const renderer of renderers) {
+    const startMs = Number(renderer.startMs);
+    if (!Number.isFinite(startMs)) continue;
+
+    const runs = renderer.snippet?.runs;
+    const text = Array.isArray(runs)
+      ? runs
+          .map((r) => r.text ?? "")
+          .join("")
+          .replace(/\s+/g, " ")
+          .trim()
+      : "";
+    if (!text) continue;
+
+    const startSeconds = Math.floor(startMs / 1000);
+    const endMs = renderer.endMs !== undefined ? Number(renderer.endMs) : NaN;
+    const endSeconds = Number.isFinite(endMs) ? Math.floor(endMs / 1000) : startSeconds + 4;
+
+    segments.push({ startSeconds, endSeconds, text });
+  }
+
+  return segments.length > 0 ? mergeShortSegments(segments) : null;
 }
 
 function extractCaptionTracksFromText(html: string): CaptionTrack[] | null {

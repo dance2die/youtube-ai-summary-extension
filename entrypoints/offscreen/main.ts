@@ -7,20 +7,25 @@ chrome.runtime.onMessage.addListener(
 
     const jobId = message.jobId;
 
-    analyzeVideoPipeline(message.video, message.settings, (stage) => {
-      try {
-        const maybePromise = chrome.runtime.sendMessage({
-          type: "ANALYSIS_PROGRESS",
-          jobId,
-          stage,
-        } satisfies ExtensionMessage);
-        if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === "function") {
-          void (maybePromise as Promise<unknown>).catch(() => {});
+    analyzeVideoPipeline(
+      message.video,
+      message.settings,
+      (stage) => {
+        try {
+          const maybePromise = chrome.runtime.sendMessage({
+            type: "ANALYSIS_PROGRESS",
+            jobId,
+            stage,
+          } satisfies ExtensionMessage);
+          if (maybePromise && typeof (maybePromise as Promise<unknown>).catch === "function") {
+            void (maybePromise as Promise<unknown>).catch(() => {});
+          }
+        } catch {
+          // Fire-and-forget progress tick
         }
-      } catch {
-        // Fire-and-forget progress tick
-      }
-    })
+      },
+      message.prefetchedVideoData,
+    )
       .then((result) => {
         sendResponse({
           type: "ANALYSIS_RESULT",

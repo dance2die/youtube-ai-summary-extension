@@ -22,6 +22,7 @@ import type {
   EnqueueStatus,
   ExtensionMessage,
   ExtensionSettings,
+  PrefetchedYouTubeVideoData,
   QueueJob,
   SessionQueueState,
   VideoMetadata,
@@ -115,6 +116,41 @@ export function registerBackgroundListeners(options?: BackgroundOptions): void {
     return next;
   }
 
+  async function prefetchTranscriptFromYouTubeTab(
+    video: VideoMetadata,
+  ): Promise<PrefetchedYouTubeVideoData | undefined> {
+    if (typeof chrome.tabs?.query !== "function" || typeof chrome.tabs?.sendMessage !== "function") {
+      return undefined;
+    }
+    try {
+      const tabs = await chrome.tabs.query({ url: "*://*.youtube.com/*" });
+      if (!Array.isArray(tabs) || tabs.length === 0) return undefined;
+
+      // Prefer an active YouTube tab, then fall back to any open YouTube tab
+      const orderedTabs = [...tabs].sort((a, b) => Number(Boolean(b.active)) - Number(Boolean(a.active)));
+      const { outputLang } = classifyVideo(video.title, video.isShorts);
+
+      for (const tab of orderedTabs) {
+        if (typeof tab.id !== "number") continue;
+        try {
+          const resp = (await chrome.tabs.sendMessage(tab.id, {
+            type: "FETCH_YOUTUBE_TRANSCRIPT",
+            videoId: video.videoId,
+            preferredLang: outputLang,
+          } satisfies ExtensionMessage)) as PrefetchedYouTubeVideoData | undefined;
+          if (resp && Array.isArray(resp.segments) && resp.segments.length > 0) {
+            return resp;
+          }
+        } catch {
+          // Tab may not have content script loaded; try next YouTube tab
+        }
+      }
+    } catch {
+      // Non-fatal: fall back to offscreen fetching
+    }
+    return undefined;
+  }
+
   async function runSingleJob(job: QueueJob): Promise<void> {
     let timedOut = false;
     let timerId: ReturnType<typeof setTimeout> | undefined;
@@ -122,6 +158,7 @@ export function registerBackgroundListeners(options?: BackgroundOptions): void {
     try {
       await ensureOffscreenDocument();
       const settings = await getSettings();
+      const prefetchedVideoData = await prefetchTranscriptFromYouTubeTab(job.video);
 
       const timeoutPromise = new Promise<never>((_, reject) => {
         timerId = setTimeout(() => {
@@ -136,6 +173,7 @@ export function registerBackgroundListeners(options?: BackgroundOptions): void {
           jobId: job.jobId,
           video: job.video,
           settings,
+          ...(prefetchedVideoData ? { prefetchedVideoData } : {}),
         } satisfies ExtensionMessage) as Promise<ExtensionMessage | undefined>,
         timeoutPromise,
       ])) as ExtensionMessage | undefined;

@@ -30,6 +30,12 @@ export interface TranscriptSegment {
   text: string;
 }
 
+export interface PrefetchedYouTubeVideoData {
+  segments: TranscriptSegment[] | null;
+  chapters: TimestampBullet[];
+  title?: string;
+}
+
 export type JobStage = "queued" | "fetching" | "analyzing" | "ready" | "failed";
 
 export interface FallbackInfo {
@@ -82,6 +88,7 @@ export type ExtensionMessage =
   | { type: "ENQUEUE_VIDEO"; video: VideoMetadata }
   | { type: "QUEUE_TOAST"; status: EnqueueStatus; title: string }
   | { type: "GET_VIDEO_METADATA"; videoId: string }
+  | { type: "FETCH_YOUTUBE_TRANSCRIPT"; videoId: string; preferredLang: OutputLang }
   | { type: "ADD_TO_YOUTUBE_QUEUE"; videoId: string }
   | { type: "DELETE_JOB"; jobId: string }
   | { type: "CLEAR_SESSION_QUEUE" }
@@ -91,6 +98,7 @@ export type ExtensionMessage =
       jobId: string;
       video: VideoMetadata;
       settings: ExtensionSettings;
+      prefetchedVideoData?: PrefetchedYouTubeVideoData;
     }
   | { type: "ANALYSIS_PROGRESS"; jobId: string; stage: "fetching" | "analyzing" }
   | { type: "ANALYSIS_RESULT"; jobId: string; result: AnalysisResult }

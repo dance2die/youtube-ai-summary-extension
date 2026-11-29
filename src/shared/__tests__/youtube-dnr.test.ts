@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 describe("ensureYouTubeInnertubeHeaderRule", () => {
-  it("registers a dynamic DNR rule stripping origin and referer for extension-initiated YouTube player requests", async () => {
+  it("registers a dynamic DNR rule stripping origin and referer for extension-initiated YouTube Innertube requests", async () => {
     const calls: Array<Record<string, unknown>> = [];
     g.chrome = {
       runtime: { id: "test-extension-id" },
@@ -48,7 +48,7 @@ describe("ensureYouTubeInnertubeHeaderRule", () => {
             ],
           },
           condition: {
-            urlFilter: "||youtube.com/youtubei/v1/player",
+            urlFilter: "||youtube.com/youtubei/v1/",
             initiatorDomains: ["test-extension-id"],
             resourceTypes: ["xmlhttprequest", "other"],
           },

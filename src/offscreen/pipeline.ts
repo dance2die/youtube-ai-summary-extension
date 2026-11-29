@@ -3,6 +3,7 @@ import type {
   AnalysisResult,
   ExtensionSettings,
   FallbackInfo,
+  PrefetchedYouTubeVideoData,
   VideoMetadata,
 } from "../shared/types";
 import { synthesizeWithBuiltInAI } from "./builtin-ai";
@@ -21,14 +22,20 @@ export async function analyzeVideoPipeline(
   inputVideo: VideoMetadata,
   settings: ExtensionSettings,
   onProgress?: (stage: "fetching" | "analyzing") => void,
+  prefetchedVideoData?: PrefetchedYouTubeVideoData,
 ): Promise<AnalysisResult> {
   const hadTitle = inputVideo.title.trim().length > 0;
   let video = inputVideo;
   let { intent, outputLang } = classifyVideo(video.title, video.isShorts);
 
-  // 1. Tier 1: Fetch captions & chapters in offscreen worker
+  // 1. Tier 1: Fetch captions & chapters in offscreen worker (or reuse prefetched data)
   onProgress?.("fetching");
-  let data = await fetchYouTubeVideoData(video.videoId, outputLang);
+  const hasPrefetchedSegments =
+    Array.isArray(prefetchedVideoData?.segments) &&
+    prefetchedVideoData.segments.length > 0;
+  let data = hasPrefetchedSegments
+    ? prefetchedVideoData!
+    : await fetchYouTubeVideoData(video.videoId, outputLang);
 
   // Title unknown (e.g. right-click where the page couldn't supply metadata):
   // recover it from the player response so classification and prompts use the real title.
@@ -37,9 +44,11 @@ export async function analyzeVideoPipeline(
     const reclassified = classifyVideo(video.title, video.isShorts);
     intent = reclassified.intent;
     if (reclassified.outputLang !== outputLang) {
-      // Captions were picked for the wrong language; fetch again for the real one.
       outputLang = reclassified.outputLang;
-      data = await fetchYouTubeVideoData(video.videoId, outputLang);
+      if (!hasPrefetchedSegments) {
+        // Captions were picked for the wrong language; fetch again for the real one.
+        data = await fetchYouTubeVideoData(video.videoId, outputLang);
+      }
     }
   }
 

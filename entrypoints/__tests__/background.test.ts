@@ -66,6 +66,7 @@ interface MockChromeEnv {
   contextMenuCreateCalls: Array<Record<string, unknown>>;
   contextMenuUpdateCalls: Array<{ id: string; props: Record<string, unknown> }>;
   tabMessages: Array<{ tabId: number; message: ExtensionMessage; options?: { frameId?: number } }>;
+  queriedTabs: Array<{ id?: number; active?: boolean; url?: string }>;
   tabMessageResponder: (message: ExtensionMessage) => Promise<unknown>;
   offscreenCreateCalls: number;
   offscreenCloseCalls: number;
@@ -106,6 +107,7 @@ function createMockChrome(initialSession?: SessionQueueState, initialSettings?: 
     contextMenuCreateCalls,
     contextMenuUpdateCalls,
     tabMessages,
+    queriedTabs: [],
     tabMessageResponder: async () => undefined,
     offscreenCreateCalls: 0,
     offscreenCloseCalls: 0,
@@ -189,6 +191,7 @@ function createMockChrome(initialSession?: SessionQueueState, initialSettings?: 
       }),
     },
     tabs: {
+      query: mock(async () => env.queriedTabs),
       sendMessage: mock(async (tabId: number, message: ExtensionMessage, options?: { frameId?: number }) =>
         {
           tabMessages.push({ tabId, message, options });
@@ -592,5 +595,50 @@ describe("entrypoints/background.ts orchestration", () => {
     await env.sendRuntimeMessage({ type: "RESET_SESSION_QUEUE" });
     await flushMicrotasks();
     expect((env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState).jobs).toEqual([]);
+  });
+
+  it("prefetches transcript from an active YouTube tab and forwards prefetchedVideoData to offscreen analysis", async () => {
+    const env = createMockChrome();
+    env.queriedTabs = [
+      { id: 10, active: false, url: "https://www.youtube.com/" },
+      { id: 42, active: true, url: "https://www.youtube.com/watch?v=dYhU4xr1ZP0" },
+    ];
+    const prefetched = {
+      segments: [{ startSeconds: 1, endSeconds: 5, text: "Same-origin transcript line." }],
+      chapters: [{ seconds: 0, timeLabel: "00:00", text: "Intro" }],
+      title: "Real Tab Title",
+    };
+    env.tabMessageResponder = async (message) =>
+      message.type === "FETCH_YOUTUBE_TRANSCRIPT" ? prefetched : undefined;
+
+    const receivedOffscreenMsgs: Array<Extract<ExtensionMessage, { type: "RUN_OFFSCREEN_ANALYSIS" }>> = [];
+    env.runOffscreenHandler = async (msg) => {
+      receivedOffscreenMsgs.push(msg);
+      return {
+        type: "ANALYSIS_RESULT",
+        jobId: msg.jobId,
+        result: makeResult(msg.video),
+      };
+    };
+
+    const { registerBackgroundListeners } = await import("../background");
+    registerBackgroundListeners();
+
+    await env.sendRuntimeMessage({
+      type: "ENQUEUE_VIDEO",
+      video: makeVideo("dYhU4xr1ZP0", "Test Video"),
+    });
+    await flushMicrotasks(20);
+
+    const fetchCall = env.tabMessages.find((m) => m.message.type === "FETCH_YOUTUBE_TRANSCRIPT");
+    expect(fetchCall?.tabId).toBe(42);
+    expect(fetchCall?.message).toEqual({
+      type: "FETCH_YOUTUBE_TRANSCRIPT",
+      videoId: "dYhU4xr1ZP0",
+      preferredLang: "en",
+    });
+
+    expect(receivedOffscreenMsgs).toHaveLength(1);
+    expect(receivedOffscreenMsgs[0]?.prefetchedVideoData).toEqual(prefetched);
   });
 });
