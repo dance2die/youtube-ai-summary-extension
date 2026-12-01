@@ -4,6 +4,18 @@ A Chrome/Edge extension prototype that queues YouTube video cards and displays o
 
 > **Prototype:** Outputs can be incomplete or wrong. Browser AI is optional and off by default. Whenever Browser Built-in AI is disabled/unavailable, captions are missing, or `open-jev` falls back, the Side Panel displays an explicit per-video fallback badge and reason banner. Verdicts are experimental heuristics, **not fact-checks** (numeric bait scores have been removed). Planned type-aware output templates are not implemented yet; see the [specification](docs/specs/video-type-aware-insights/requirements.md) and [Side Panel design](docs/designs/side-panel-queue.md).
 
+## Install
+
+Download directly from the **[Chrome Web Store](https://chromewebstore.google.com/detail/local-ai-summaries-for-yo/chhfmbldcnlbokehofmkkaegdamiploo)** (compatible with Chrome and Chromium-based browsers like Edge).
+
+## Setup & usage video
+
+Watch the walkthrough video to see how to set up browser built-in local AI and use the extension:
+
+[![Local AI Setup & Usage Walkthrough](https://img.youtube.com/vi/ewkbGZfSX2Y/hqdefault.jpg)](https://www.youtube.com/watch?v=ewkbGZfSX2Y)
+
+[Watch on YouTube](https://www.youtube.com/watch?v=ewkbGZfSX2Y)
+
 ## Install from source
 
 Prerequisites: [Bun](https://bun.sh/), a desktop Chrome or Edge browser, and a working internet connection for package installation and YouTube data. Browser model support depends on the browser version and device.
