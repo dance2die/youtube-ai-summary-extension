@@ -124,6 +124,26 @@
   outline-offset: 2px;
 }
 
+.ytai-expanded-top-bar {
+  font-family: inherit;
+  transition: background-color 140ms ease;
+}
+
+.ytai-expanded-top-bar:hover {
+  background-color: rgba(255, 255, 255, 0.05) !important;
+}
+
+.ytai-expanded-top-bar:hover .ytai-top-collapse-btn {
+  background-color: #35383e !important;
+  border-color: #666a70 !important;
+  color: #ffffff !important;
+}
+
+.ytai-expanded-top-bar:focus-visible {
+  outline: 2px solid #a8c7fa;
+  outline-offset: 2px;
+}
+
 .ytai-top-collapse-btn:hover {
   background-color: #35383e !important;
 }
@@ -198,6 +218,7 @@
   .ytai-card--ready,
   .ytai-accordion-body,
   .ytai-chevron,
+  .ytai-expanded-top-bar,
   .ytai-btn,
   .ytai-icon-btn,
   .ytai-delete-btn,

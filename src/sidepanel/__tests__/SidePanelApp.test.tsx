@@ -714,6 +714,20 @@ describe("SidePanelApp", () => {
     });
     expect(getCardTrigger("ready-2")?.getAttribute("aria-expanded")).toBe("false");
 
+    // Clicking anywhere on the expanded top bar (e.g. the bar itself or status badge) collapses the card
+    await act(async () => {
+      getCardTrigger("ready-2")?.click();
+    });
+    expect(getCardTrigger("ready-2")?.getAttribute("aria-expanded")).toBe("true");
+    const topBar2 = container?.querySelector(
+      "[data-testid='job-item-ready-2'] [data-testid='expanded-top-bar']",
+    ) as HTMLElement | null;
+    expect(topBar2?.tagName).toBe("BUTTON");
+    await act(async () => {
+      topBar2?.click();
+    });
+    expect(getCardTrigger("ready-2")?.getAttribute("aria-expanded")).toBe("false");
+
     // Bottom footer Remove button sends DELETE_JOB
     await act(async () => {
       getCardTrigger("ready-1")?.click();

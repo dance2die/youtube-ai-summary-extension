@@ -374,17 +374,36 @@ export function QueueCard({
           </div>
         </div>
       ) : (
-        <div
+        <button
+          ref={triggerRef}
+          type="button"
+          id={triggerId}
+          className="ytai-expanded-top-bar"
           data-testid="expanded-top-bar"
+          aria-expanded={true}
+          aria-controls={panelId}
+          aria-label={`Collapse ${title}`}
+          title="Collapse"
+          onClick={() => onCollapse(job.jobId)}
           style={{
+            width: "100%",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
             gap: 8,
             marginBottom: 10,
+            padding: "4px 6px",
+            marginLeft: -6,
+            marginRight: -6,
+            boxSizing: "content-box",
+            background: "transparent",
+            border: "none",
+            borderRadius: 8,
+            cursor: "pointer",
+            textAlign: "left",
           }}
         >
-          <div
+          <span
             style={{
               display: "flex",
               flexWrap: "wrap",
@@ -393,32 +412,24 @@ export function QueueCard({
             }}
           >
             {renderStatusBadges()}
-          </div>
+          </span>
 
-          <button
-            ref={triggerRef}
-            type="button"
-            id={triggerId}
+          <span
             className="ytai-icon-btn ytai-top-collapse-btn"
             data-testid={`collapse-job-${job.jobId}`}
-            aria-expanded={true}
-            aria-controls={panelId}
-            aria-label={`Collapse ${title}`}
-            title="Collapse"
-            onClick={() => onCollapse(job.jobId)}
+            aria-hidden="true"
             style={{
               background: "#282A2E",
               border: "1px solid #444746",
               borderRadius: 8,
               color: "#E3E3E3",
-              cursor: "pointer",
               padding: "4px 6px",
               flexShrink: 0,
             }}
           >
             <ChevronIcon expanded={true} size={15} />
-          </button>
-        </div>
+          </span>
+        </button>
       )}
 
       <div
