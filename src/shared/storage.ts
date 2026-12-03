@@ -6,6 +6,7 @@ export const MAX_SAVED_SUMMARIES_LIMIT = 500;
 export const DEFAULT_SETTINGS: ExtensionSettings = {
   useBuiltInAI: false,
   maxSavedSummaries: 100,
+  allowMultiExpand: false,
 };
 
 export const SETTINGS_STORAGE_KEY = "ytAiExtensionSettings";
@@ -33,6 +34,10 @@ export async function getSettings(): Promise<ExtensionSettings> {
         ? saved.useBuiltInAI
         : DEFAULT_SETTINGS.useBuiltInAI,
     maxSavedSummaries: clampMaxSavedSummaries(saved?.maxSavedSummaries),
+    allowMultiExpand:
+      typeof saved?.allowMultiExpand === "boolean"
+        ? saved.allowMultiExpand
+        : DEFAULT_SETTINGS.allowMultiExpand,
   };
 }
 
@@ -49,6 +54,10 @@ export async function saveSettings(
       partial.maxSavedSummaries !== undefined
         ? clampMaxSavedSummaries(partial.maxSavedSummaries)
         : current.maxSavedSummaries,
+    allowMultiExpand:
+      typeof partial.allowMultiExpand === "boolean"
+        ? partial.allowMultiExpand
+        : current.allowMultiExpand,
   };
   if (typeof chrome !== "undefined" && chrome.storage?.sync) {
     await chrome.storage.sync.set({ [SETTINGS_STORAGE_KEY]: next });

@@ -256,4 +256,85 @@ describe("built-in AI setup guidance", () => {
 
     expect(container.textContent).toContain("Available in settings page");
   });
+
+  it("renders allowMultiExpand checkbox unchecked by default, persists toggles, and shows Saved toast", async () => {
+    const syncStore: Record<string, unknown> = {};
+    const setMock = mock(async (items: Record<string, unknown>) => {
+      Object.assign(syncStore, items);
+    });
+    Object.defineProperty(globalThis, "chrome", {
+      configurable: true,
+      value: {
+        storage: {
+          sync: {
+            get: mock(async (key: string) => ({ [key]: syncStore[key] })),
+            set: setMock,
+          },
+        },
+      },
+    });
+
+    const text = await renderSettings("available");
+    expect(text).toContain("Allow expanding multiple summaries at once");
+    expect(text).toContain(
+      "Keep multiple cards open in the Side Panel instead of collapsing the previous one.",
+    );
+
+    const checkbox = container?.querySelector(
+      '[data-testid="allow-multi-expand-checkbox"]',
+    ) as HTMLInputElement | null;
+    expect(checkbox).not.toBeNull();
+    expect(checkbox?.type).toBe("checkbox");
+    expect(checkbox?.checked).toBe(false);
+
+    // Toggle on
+    await act(async () => {
+      checkbox?.click();
+    });
+    expect(checkbox?.checked).toBe(true);
+    expect(setMock).toHaveBeenCalled();
+    expect(
+      (syncStore[SETTINGS_STORAGE_KEY] as { allowMultiExpand: boolean }).allowMultiExpand,
+    ).toBe(true);
+    expect(container?.textContent).toContain("Saved");
+
+    // Toggle off
+    await act(async () => {
+      checkbox?.click();
+    });
+    expect(checkbox?.checked).toBe(false);
+    expect(
+      (syncStore[SETTINGS_STORAGE_KEY] as { allowMultiExpand: boolean }).allowMultiExpand,
+    ).toBe(false);
+  });
+
+  it("hydrates allowMultiExpand checkbox as checked when stored value is true", async () => {
+    const syncStore: Record<string, unknown> = {
+      [SETTINGS_STORAGE_KEY]: {
+        useBuiltInAI: false,
+        maxSavedSummaries: 100,
+        allowMultiExpand: true,
+      },
+    };
+    Object.defineProperty(globalThis, "chrome", {
+      configurable: true,
+      value: {
+        storage: {
+          sync: {
+            get: mock(async (key: string) => ({ [key]: syncStore[key] })),
+            set: mock(async (items: Record<string, unknown>) => {
+              Object.assign(syncStore, items);
+            }),
+          },
+        },
+      },
+    });
+
+    await renderSettings("available");
+    const checkbox = container?.querySelector(
+      '[data-testid="allow-multi-expand-checkbox"]',
+    ) as HTMLInputElement | null;
+    expect(checkbox).not.toBeNull();
+    expect(checkbox?.checked).toBe(true);
+  });
 });

@@ -81,6 +81,7 @@ export interface AddToYouTubeQueueResponse {
 export interface ExtensionSettings {
   useBuiltInAI: boolean;
   maxSavedSummaries: number;
+  allowMultiExpand: boolean;
 }
 
 export type ExtensionMessage =

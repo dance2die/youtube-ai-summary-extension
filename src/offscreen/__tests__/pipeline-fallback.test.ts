@@ -95,6 +95,7 @@ const SAMPLE_VIDEO: VideoMetadata = {
 const DEFAULT_SETTINGS: ExtensionSettings = {
   useBuiltInAI: true,
   maxSavedSummaries: 20,
+  allowMultiExpand: false,
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -270,7 +271,7 @@ describe("analyzeVideoPipeline", () => {
 
     const result = await analyzeVideoPipeline(
       { ...SAMPLE_VIDEO, title: "" },
-      { useBuiltInAI: false, maxSavedSummaries: 20 },
+      { useBuiltInAI: false, maxSavedSummaries: 20, allowMultiExpand: false },
     );
 
     expect(result.video.title).toBe("Did the experiment actually work?");
@@ -294,7 +295,7 @@ describe("analyzeVideoPipeline", () => {
 
     const result = await analyzeVideoPipeline(
       { ...SAMPLE_VIDEO, title: "" },
-      { useBuiltInAI: false, maxSavedSummaries: 20 },
+      { useBuiltInAI: false, maxSavedSummaries: 20, allowMultiExpand: false },
     );
 
     expect(fetchLangs).toEqual(["en", "ko"]);
@@ -311,6 +312,7 @@ describe("analyzeVideoPipeline", () => {
     const result = await analyzeVideoPipeline(SAMPLE_VIDEO, {
       useBuiltInAI: false,
       maxSavedSummaries: 20,
+      allowMultiExpand: false,
     });
     expect(result.video.title).toBe(SAMPLE_VIDEO.title);
   });
@@ -354,6 +356,7 @@ describe("analyzeVideoPipeline", () => {
     const result = await analyzeVideoPipeline(SAMPLE_VIDEO, {
       useBuiltInAI: false,
       maxSavedSummaries: 20,
+      allowMultiExpand: false,
     });
 
     expect(result.fallback).toEqual({
@@ -462,7 +465,7 @@ describe("analyzeVideoPipeline", () => {
 
     const result = await analyzeVideoPipeline(
       SAMPLE_VIDEO,
-      { useBuiltInAI: false, maxSavedSummaries: 20 },
+      { useBuiltInAI: false, maxSavedSummaries: 20, allowMultiExpand: false },
       undefined,
       prefetched,
     );
@@ -501,7 +504,7 @@ describe("analyzeVideoPipeline", () => {
 
     const result = await analyzeVideoPipeline(
       { ...SAMPLE_VIDEO, title: "" },
-      { useBuiltInAI: false, maxSavedSummaries: 20 },
+      { useBuiltInAI: false, maxSavedSummaries: 20, allowMultiExpand: false },
       undefined,
       prefetched,
     );
@@ -533,7 +536,7 @@ describe("analyzeVideoPipeline", () => {
 
       const result = await analyzeVideoPipeline(
         SAMPLE_VIDEO,
-        { useBuiltInAI: false, maxSavedSummaries: 20 },
+        { useBuiltInAI: false, maxSavedSummaries: 20, allowMultiExpand: false },
         undefined,
         prefetched,
       );

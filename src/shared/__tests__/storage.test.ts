@@ -40,6 +40,7 @@ describe("storage settings (chrome.storage.sync)", () => {
     expect(DEFAULT_SETTINGS).toEqual({
       useBuiltInAI: false,
       maxSavedSummaries: 100,
+      allowMultiExpand: false,
     });
     expect(MIN_SAVED_SUMMARIES_LIMIT).toBe(1);
     expect(MAX_SAVED_SUMMARIES_LIMIT).toBe(500);
@@ -61,6 +62,7 @@ describe("storage settings (chrome.storage.sync)", () => {
     expect(await getSettings()).toEqual({
       useBuiltInAI: false,
       maxSavedSummaries: 100,
+      allowMultiExpand: false,
     });
   });
 
@@ -71,6 +73,7 @@ describe("storage settings (chrome.storage.sync)", () => {
     expect(await getSettings()).toEqual({
       useBuiltInAI: true,
       maxSavedSummaries: 500,
+      allowMultiExpand: false,
     });
 
     installSyncStorageMock({
@@ -79,6 +82,7 @@ describe("storage settings (chrome.storage.sync)", () => {
     expect(await getSettings()).toEqual({
       useBuiltInAI: false,
       maxSavedSummaries: 1,
+      allowMultiExpand: false,
     });
   });
 
@@ -86,16 +90,64 @@ describe("storage settings (chrome.storage.sync)", () => {
     const store = installSyncStorageMock();
 
     const saved = await saveSettings({ useBuiltInAI: true, maxSavedSummaries: 25.6 });
-    expect(saved).toEqual({ useBuiltInAI: true, maxSavedSummaries: 26 });
+    expect(saved).toEqual({
+      useBuiltInAI: true,
+      maxSavedSummaries: 26,
+      allowMultiExpand: false,
+    });
     expect(store.ytAiExtensionSettings).toEqual({
       useBuiltInAI: true,
       maxSavedSummaries: 26,
+      allowMultiExpand: false,
     });
 
     const clampedLow = await saveSettings({ maxSavedSummaries: 0 });
-    expect(clampedLow).toEqual({ useBuiltInAI: true, maxSavedSummaries: 1 });
+    expect(clampedLow).toEqual({
+      useBuiltInAI: true,
+      maxSavedSummaries: 1,
+      allowMultiExpand: false,
+    });
 
     const clampedHigh = await saveSettings({ maxSavedSummaries: 1200 });
-    expect(clampedHigh).toEqual({ useBuiltInAI: true, maxSavedSummaries: 500 });
+    expect(clampedHigh).toEqual({
+      useBuiltInAI: true,
+      maxSavedSummaries: 500,
+      allowMultiExpand: false,
+    });
+  });
+
+  it("round-trips allowMultiExpand: true and falls back to false for non-boolean values", async () => {
+    const store = installSyncStorageMock();
+
+    const savedTrue = await saveSettings({ allowMultiExpand: true });
+    expect(savedTrue).toEqual({
+      useBuiltInAI: false,
+      maxSavedSummaries: 100,
+      allowMultiExpand: true,
+    });
+    expect(store.ytAiExtensionSettings).toEqual({
+      useBuiltInAI: false,
+      maxSavedSummaries: 100,
+      allowMultiExpand: true,
+    });
+    expect(await getSettings()).toEqual({
+      useBuiltInAI: false,
+      maxSavedSummaries: 100,
+      allowMultiExpand: true,
+    });
+
+    // Preserves current allowMultiExpand when omitted in partial saveSettings()
+    const preserved = await saveSettings({ useBuiltInAI: true });
+    expect(preserved.allowMultiExpand).toBe(true);
+
+    // Non-boolean stored value falls back to false in getSettings()
+    installSyncStorageMock({
+      ytAiExtensionSettings: { allowMultiExpand: "yes" },
+    });
+    expect(await getSettings()).toEqual({
+      useBuiltInAI: false,
+      maxSavedSummaries: 100,
+      allowMultiExpand: false,
+    });
   });
 });

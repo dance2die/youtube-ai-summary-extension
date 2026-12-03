@@ -71,6 +71,9 @@ export function SettingsPanel() {
   const [maxSavedSummaries, setMaxSavedSummaries] = useState(
     DEFAULT_SETTINGS.maxSavedSummaries,
   );
+  const [allowMultiExpand, setAllowMultiExpand] = useState(
+    DEFAULT_SETTINGS.allowMultiExpand,
+  );
   const [aiStatus, setAiStatus] = useState<BuiltInAIStatus | "checking">("checking");
   const [activeBrowser, setActiveBrowser] = useState<BrowserTab>(detectDefaultBrowserTab);
   const [copiedFlag, setCopiedFlag] = useState<string | null>(null);
@@ -86,6 +89,7 @@ export function SettingsPanel() {
     void getSettings().then((s) => {
       setUseBuiltInAI(s.useBuiltInAI);
       setMaxSavedSummaries(s.maxSavedSummaries);
+      setAllowMultiExpand(s.allowMultiExpand);
     });
     void checkBuiltInAIAvailability().then(setAiStatus);
   }, []);
@@ -98,6 +102,12 @@ export function SettingsPanel() {
   async function handleToggle(checked: boolean) {
     setUseBuiltInAI(checked);
     await saveSettings({ useBuiltInAI: checked });
+    flashSavedToast();
+  }
+
+  async function handleMultiExpandToggle(checked: boolean) {
+    setAllowMultiExpand(checked);
+    await saveSettings({ allowMultiExpand: checked });
     flashSavedToast();
   }
 
@@ -289,6 +299,35 @@ export function SettingsPanel() {
             }}
           />
         </div>
+
+        <label
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 10,
+            marginTop: 12,
+            padding: 12,
+            backgroundColor: "#282A2E",
+            borderRadius: 12,
+            cursor: "pointer",
+          }}
+        >
+          <input
+            type="checkbox"
+            data-testid="allow-multi-expand-checkbox"
+            checked={allowMultiExpand}
+            onChange={(e) => void handleMultiExpandToggle(e.target.checked)}
+            style={{ marginTop: 3, accentColor: "#A8C7FA", width: 16, height: 16 }}
+          />
+          <div>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>
+              Allow expanding multiple summaries at once
+            </div>
+            <div style={{ fontSize: 12, color: "#C4C7C5", marginTop: 4 }}>
+              Keep multiple cards open in the Side Panel instead of collapsing the previous one.
+            </div>
+          </div>
+        </label>
 
         <div
           style={{
