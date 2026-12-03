@@ -1,51 +1,92 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { AddToYouTubeQueueResponse, ExtensionMessage } from "../shared/types";
-import { DetailView } from "./DetailView";
-import { isPendingStage, MasterList } from "./MasterList";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type {
+  AddToYouTubeQueueResponse,
+  ExtensionMessage,
+  QueueJob,
+} from "../shared/types";
+import { MasterList } from "./MasterList";
+import { PendingStatusStrip } from "./PendingStatusStrip";
+import { isPendingStage, SettingsIcon } from "./queue-primitives";
 import "./sidepanel.css";
 import { useActiveYouTubeTab } from "./useActiveYouTubeTab";
+import { useExtensionSettings } from "./useExtensionSettings";
 import { useSessionQueue } from "./useSessionQueue";
 import { useTabZoom } from "./useTabZoom";
+
+function isExpandableJob(job: QueueJob): boolean {
+  return job.stage === "ready" && Boolean(job.result);
+}
 
 export function SidePanelApp() {
   useTabZoom();
   const { tabId, isYouTubeTab } = useActiveYouTubeTab();
+  const settings = useExtensionSettings();
   const { queue, deleteJob, clearAll } = useSessionQueue();
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
+  const [expandedJobIds, setExpandedJobIds] = useState<string[]>([]);
+  const cardElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const triggerElementsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
 
-  const selectedJob = useMemo(() => {
-    if (!selectedJobId) return null;
-    return (
-      queue.jobs.find(
-        (job) => job.jobId === selectedJobId && job.stage === "ready",
-      ) ?? null
-    );
-  }, [queue.jobs, selectedJobId]);
+  const registerCardRef = useCallback(
+    (jobId: string, el: HTMLDivElement | null) => {
+      if (el) {
+        cardElementsRef.current.set(jobId, el);
+      } else {
+        cardElementsRef.current.delete(jobId);
+      }
+    },
+    [],
+  );
 
+  const registerTriggerRef = useCallback(
+    (jobId: string, el: HTMLButtonElement | null) => {
+      if (el) {
+        triggerElementsRef.current.set(jobId, el);
+      } else {
+        triggerElementsRef.current.delete(jobId);
+      }
+    },
+    [],
+  );
+
+  // Prune stale or non-expandable IDs when queue changes.
   useEffect(() => {
-    if (selectedJobId !== null && !selectedJob) {
-      setSelectedJobId(null);
+    setExpandedJobIds((prev) => {
+      if (prev.length === 0) return prev;
+      const validIds = new Set(
+        queue.jobs.filter(isExpandableJob).map((job) => job.jobId),
+      );
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [queue.jobs]);
+
+  // Multi-open -> single-open live switch: keep only the most recently expanded card.
+  useEffect(() => {
+    if (!settings.allowMultiExpand) {
+      setExpandedJobIds((prev) =>
+        prev.length > 1 ? [prev[prev.length - 1]!] : prev,
+      );
     }
-  }, [selectedJobId, selectedJob]);
+  }, [settings.allowMultiExpand]);
 
-  // Alt+ArrowLeft (browser-style "back") returns from Detail to Master.
-  // Only listens while Detail is open, so Master view never intercepts it.
-  useEffect(() => {
-    if (!selectedJob) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const isAltLeftOnly =
-        event.key === "ArrowLeft" &&
-        event.altKey &&
-        !event.ctrlKey &&
-        !event.shiftKey &&
-        !event.metaKey;
-      if (!isAltLeftOnly) return;
-      event.preventDefault();
-      setSelectedJobId(null);
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [selectedJob]);
+  const handleToggleExpand = useCallback(
+    (jobId: string) => {
+      setExpandedJobIds((prev) => {
+        if (prev.includes(jobId)) {
+          return prev.filter((id) => id !== jobId);
+        }
+        if (settings.allowMultiExpand) {
+          return [...prev, jobId];
+        }
+        return [jobId];
+      });
+    },
+    [settings.allowMultiExpand],
+  );
+
+  const handleCollapse = useCallback((jobId: string) => {
+    setExpandedJobIds((prev) => prev.filter((id) => id !== jobId));
+  }, []);
 
   const pendingJobs = useMemo(
     () =>
@@ -54,6 +95,19 @@ export function SidePanelApp() {
         .sort((a, b) => a.enqueuedAt - b.enqueuedAt),
     [queue.jobs],
   );
+
+  const handleJumpToPendingJob = useCallback((jobId: string) => {
+    const target = cardElementsRef.current.get(jobId);
+    if (!target || typeof target.scrollIntoView !== "function") return;
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    target.scrollIntoView({
+      behavior: prefersReducedMotion ? "auto" : "smooth",
+      block: "nearest",
+    });
+  }, []);
 
   const handleOpenOptions = useCallback(() => {
     if (typeof chrome !== "undefined") {
@@ -125,116 +179,106 @@ export function SidePanelApp() {
         boxSizing: "border-box",
       }}
     >
-      {selectedJob ? (
-        <DetailView
-          job={selectedJob}
-          pendingJobs={pendingJobs}
-          onBack={() => setSelectedJobId(null)}
-          onOpenOptions={handleOpenOptions}
-          canAddToYouTubeQueue={isYouTubeTab && tabId !== null}
-          onAddToYouTubeQueue={handleAddToYouTubeQueue}
-        />
-      ) : (
-        <>
-          <header
+      <div
+        style={{
+          position: "sticky",
+          top: 0,
+          zIndex: 20,
+        }}
+      >
+        <header
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            padding: "10px 12px",
+            backgroundColor: "#131314",
+            borderBottom: "1px solid #444746",
+          }}
+        >
+          <h1
             style={{
-              position: "sticky",
-              top: 0,
-              zIndex: 20,
+              margin: 0,
+              fontSize: "0.9375rem",
+              fontWeight: 600,
+              color: "#E3E3E3",
               display: "flex",
               alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-              padding: "10px 12px",
-              backgroundColor: "#131314",
-              borderBottom: "1px solid #444746",
+              gap: 7,
             }}
           >
-            <h1
+            <img
+              src="/icon/32.png"
+              width={18}
+              height={18}
+              alt=""
+              aria-hidden="true"
+              style={{ display: "block", flexShrink: 0, borderRadius: 4 }}
+            />
+            <span>Local AI Summaries</span>
+          </h1>
+
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <button
+              type="button"
+              className="ytai-btn"
+              data-testid="clear-queue-button"
+              disabled={queue.jobs.length === 0}
+              onClick={clearAll}
               style={{
-                margin: 0,
-                fontSize: "0.9375rem",
-                fontWeight: 600,
+                background: "#282A2E",
                 color: "#E3E3E3",
-                display: "flex",
-                alignItems: "center",
-                gap: 7,
+                border: "1px solid #444746",
+                borderRadius: 8,
+                padding: "4px 10px",
+                fontSize: "0.75rem",
+                opacity: queue.jobs.length === 0 ? 0.45 : 1,
+                cursor: queue.jobs.length === 0 ? "not-allowed" : "pointer",
               }}
             >
-              <img
-                src="/icon/32.png"
-                width={18}
-                height={18}
-                alt=""
-                aria-hidden="true"
-                style={{ display: "block", flexShrink: 0, borderRadius: 4 }}
-              />
-              <span>Local AI Summaries</span>
-            </h1>
+              Clear
+            </button>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-              <button
-                type="button"
-                className="ytai-btn"
-                data-testid="clear-queue-button"
-                disabled={queue.jobs.length === 0}
-                onClick={clearAll}
-                style={{
-                  background: "#282A2E",
-                  color: "#E3E3E3",
-                  border: "1px solid #444746",
-                  borderRadius: 8,
-                  padding: "4px 10px",
-                  fontSize: "0.75rem",
-                  opacity: queue.jobs.length === 0 ? 0.45 : 1,
-                  cursor: queue.jobs.length === 0 ? "not-allowed" : "pointer",
-                }}
-              >
-                Clear
-              </button>
+            <button
+              type="button"
+              className="ytai-icon-btn"
+              data-testid="open-options-button"
+              aria-label="Settings"
+              title="Settings"
+              onClick={handleOpenOptions}
+              style={{
+                background: "transparent",
+                border: "1px solid #444746",
+                borderRadius: 8,
+                color: "#E3E3E3",
+                cursor: "pointer",
+                padding: "5px 7px",
+              }}
+            >
+              <SettingsIcon size={15} />
+            </button>
+          </div>
+        </header>
 
-              <button
-                type="button"
-                className="ytai-icon-btn"
-                data-testid="open-options-button"
-                aria-label="Settings"
-                title="Settings"
-                onClick={handleOpenOptions}
-                style={{
-                  background: "transparent",
-                  border: "1px solid #444746",
-                  borderRadius: 8,
-                  color: "#E3E3E3",
-                  cursor: "pointer",
-                  padding: "5px 7px",
-                }}
-              >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                  style={{ display: "block" }}
-                >
-                  <circle cx="12" cy="12" r="3" />
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                </svg>
-              </button>
-            </div>
-          </header>
+        <PendingStatusStrip
+          pendingJobs={pendingJobs}
+          onJumpToJob={handleJumpToPendingJob}
+        />
+      </div>
 
-          <MasterList
-            jobs={queue.jobs}
-            onSelectJob={setSelectedJobId}
-            onDeleteJob={deleteJob}
-          />
-        </>
-      )}
+      <MasterList
+        jobs={queue.jobs}
+        expandedJobIds={expandedJobIds}
+        onToggleExpand={handleToggleExpand}
+        onCollapse={handleCollapse}
+        onDeleteJob={deleteJob}
+        onOpenOptions={handleOpenOptions}
+        canAddToYouTubeQueue={isYouTubeTab && tabId !== null}
+        onAddToYouTubeQueue={handleAddToYouTubeQueue}
+        registerCardRef={registerCardRef}
+        registerTriggerRef={registerTriggerRef}
+      />
     </div>
   );
 }

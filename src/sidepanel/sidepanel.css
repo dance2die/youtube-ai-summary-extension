@@ -23,8 +23,7 @@
 .ytai-card--ready {
   transition:
     background-color 140ms ease,
-    border-color 140ms ease,
-    transform 140ms ease;
+    border-color 140ms ease;
 }
 
 .ytai-card--ready:hover {
@@ -32,10 +31,35 @@
   border-color: #666a70 !important;
 }
 
-.ytai-card--ready:focus-visible {
+.ytai-card--ready:has(.ytai-card-trigger:focus-visible) {
   outline: 2px solid #a8c7fa;
   outline-offset: 2px;
   border-color: #a8c7fa !important;
+}
+
+.ytai-card-trigger {
+  font-family: inherit;
+}
+
+.ytai-card-trigger::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 12px;
+}
+
+.ytai-card-trigger:focus-visible {
+  outline: none;
+}
+
+.ytai-chevron {
+  transform: rotate(0deg);
+  transition: transform 180ms ease;
+}
+
+.ytai-chevron--expanded {
+  transform: rotate(180deg);
 }
 
 .ytai-btn {
@@ -81,6 +105,10 @@
   outline-offset: 2px;
 }
 
+.ytai-top-collapse-btn:hover {
+  background-color: #35383e !important;
+}
+
 .ytai-delete-btn {
   transition:
     background-color 140ms ease,
@@ -88,8 +116,8 @@
 }
 
 .ytai-delete-btn:hover {
-  background-color: rgba(255, 255, 255, 0.1) !important;
-  color: #ffffff !important;
+  background-color: rgba(242, 184, 181, 0.14) !important;
+  color: #f2b8b5 !important;
 }
 
 .ytai-delete-btn:focus-visible {
@@ -97,20 +125,20 @@
   outline-offset: 1px;
 }
 
-.ytai-floating-back {
+.ytai-remove-btn {
   transition:
     background-color 140ms ease,
     border-color 140ms ease,
-    box-shadow 140ms ease;
+    color 140ms ease;
 }
 
-.ytai-floating-back:hover {
-  background-color: #35383e !important;
-  border-color: #8ab4f8 !important;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.6) !important;
+.ytai-remove-btn:hover {
+  background-color: #532423 !important;
+  border-color: #933c39 !important;
+  color: #ffdada !important;
 }
 
-.ytai-floating-back:focus-visible {
+.ytai-remove-btn:focus-visible {
   outline: 2px solid #a8c7fa;
   outline-offset: 2px;
 }
@@ -149,10 +177,11 @@
   }
 
   .ytai-card--ready,
+  .ytai-chevron,
   .ytai-btn,
   .ytai-icon-btn,
   .ytai-delete-btn,
-  .ytai-floating-back,
+  .ytai-remove-btn,
   .ytai-link,
   .ytai-queue-strip {
     transition: none;

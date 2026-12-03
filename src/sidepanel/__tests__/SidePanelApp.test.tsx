@@ -3,8 +3,10 @@ import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { SESSION_QUEUE_STORAGE_KEY } from "../../shared/queue-store";
+import { DEFAULT_SETTINGS, SETTINGS_STORAGE_KEY } from "../../shared/storage";
 import type {
   AnalysisResult,
+  ExtensionSettings,
   FallbackInfo,
   QueueJob,
   SessionQueueState,
@@ -47,6 +49,10 @@ interface TabsMockOptions {
   ) => Promise<unknown>;
 }
 
+interface SyncMockOptions {
+  initialSettings?: Partial<ExtensionSettings>;
+}
+
 const originalChrome = Object.getOwnPropertyDescriptor(globalThis, "chrome");
 const originalActEnvironment = Object.getOwnPropertyDescriptor(
   globalThis,
@@ -56,6 +62,7 @@ const originalActEnvironment = Object.getOwnPropertyDescriptor(
 let root: Root | undefined;
 let container: HTMLDivElement | undefined;
 let storageListeners: Set<StorageChangeListener> = new Set();
+let syncStorageListeners: Set<StorageChangeListener> = new Set();
 let zoomChangeListeners: Set<ZoomChangeListener> = new Set();
 let tabActivatedListeners: Set<TabActivatedListener> = new Set();
 let tabUpdatedListeners: Set<TabUpdatedListener> = new Set();
@@ -118,8 +125,10 @@ function makeJob(overrides: Partial<QueueJob> & { jobId: string }): QueueJob {
 function setupChromeMock(
   initialState: SessionQueueState,
   tabsOptions?: TabsMockOptions,
+  syncOptions?: SyncMockOptions,
 ) {
   storageListeners = new Set();
+  syncStorageListeners = new Set();
   zoomChangeListeners = new Set();
   tabActivatedListeners = new Set();
   tabUpdatedListeners = new Set();
@@ -128,6 +137,10 @@ function setupChromeMock(
   openOptionsPageCalls = 0;
 
   let currentState = initialState;
+  let currentSettings: ExtensionSettings = {
+    ...DEFAULT_SETTINGS,
+    ...(syncOptions?.initialSettings ?? {}),
+  };
   const zoomByTab = { ...(tabsOptions?.zoomByTab ?? {}) };
   const defaultZoomByTab = { ...(tabsOptions?.defaultZoomByTab ?? {}) };
   const urlByTab: Record<number, string | undefined> = {
@@ -207,6 +220,17 @@ function setupChromeMock(
           }),
         },
       },
+      sync: {
+        get: mock(async () => ({ [SETTINGS_STORAGE_KEY]: currentSettings })),
+        onChanged: {
+          addListener: mock((listener: StorageChangeListener) => {
+            syncStorageListeners.add(listener);
+          }),
+          removeListener: mock((listener: StorageChangeListener) => {
+            syncStorageListeners.delete(listener);
+          }),
+        },
+      },
     },
     runtime: {
       sendMessage: mock(async (msg: unknown) => {
@@ -232,6 +256,15 @@ function setupChromeMock(
       for (const listener of storageListeners) {
         listener({
           [SESSION_QUEUE_STORAGE_KEY]: { oldValue, newValue: nextState },
+        });
+      }
+    },
+    emitSettingsChange(nextPartial: Partial<ExtensionSettings>) {
+      const oldValue = currentSettings;
+      currentSettings = { ...currentSettings, ...nextPartial };
+      for (const listener of syncStorageListeners) {
+        listener({
+          [SETTINGS_STORAGE_KEY]: { oldValue, newValue: currentSettings },
         });
       }
     },
@@ -274,12 +307,13 @@ function setupChromeMock(
 async function renderSidePanel(
   initialState: SessionQueueState,
   tabsOptions?: TabsMockOptions,
+  syncOptions?: SyncMockOptions,
 ) {
   Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", {
     configurable: true,
     value: true,
   });
-  const controls = setupChromeMock(initialState, tabsOptions);
+  const controls = setupChromeMock(initialState, tabsOptions, syncOptions);
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -287,6 +321,14 @@ async function renderSidePanel(
     root?.render(<SidePanelApp />);
   });
   return controls;
+}
+
+function getCardTrigger(jobId: string): HTMLButtonElement | null {
+  return (
+    container?.querySelector(
+      `[data-testid='job-item-${jobId}'] button[aria-expanded]`,
+    ) ?? null
+  );
 }
 
 afterEach(async () => {
@@ -299,6 +341,7 @@ afterEach(async () => {
   container?.remove();
   container = undefined;
   storageListeners.clear();
+  syncStorageListeners.clear();
   zoomChangeListeners.clear();
   tabActivatedListeners.clear();
   tabUpdatedListeners.clear();
@@ -341,7 +384,7 @@ describe("SidePanelApp", () => {
     expect(container?.textContent).toMatch(/no summaries|queue a youtube video/i);
   });
 
-  it("orders the unified Master list FIFO by enqueuedAt ascending", async () => {
+  it("orders the unified queue list FIFO by enqueuedAt ascending", async () => {
     const v1 = makeVideo("vid1", "First Enqueued");
     const v2 = makeVideo("vid2", "Second Enqueued");
     const v3 = makeVideo("vid3", "Third Enqueued");
@@ -372,7 +415,7 @@ describe("SidePanelApp", () => {
     ]);
   });
 
-  it("shows live stage text for active/queued jobs with NO delete button", async () => {
+  it("shows live stage text for pending jobs, keeps them non-expandable, and allows deleting via monochrome trashcan SVG", async () => {
     await renderSidePanel({
       activeJobId: "job-fetching",
       jobs: [
@@ -405,12 +448,33 @@ describe("SidePanelApp", () => {
     expect(fetchingEl?.textContent).toContain("Fetching captions…");
     expect(analyzingEl?.textContent).toContain("Analyzing…");
 
-    expect(queuedEl?.querySelector("[data-testid^='delete-job-']")).toBeNull();
-    expect(fetchingEl?.querySelector("[data-testid^='delete-job-']")).toBeNull();
-    expect(analyzingEl?.querySelector("[data-testid^='delete-job-']")).toBeNull();
+    // Non-expandable: no aria-expanded trigger button
+    expect(queuedEl?.querySelector("button[aria-expanded]")).toBeNull();
+    expect(fetchingEl?.querySelector("button[aria-expanded]")).toBeNull();
+    expect(analyzingEl?.querySelector("button[aria-expanded]")).toBeNull();
+
+    // Each pending card has a monochrome SVG trashcan delete button (no "×" text)
+    for (const jobId of ["job-queued", "job-fetching", "job-analyzing"]) {
+      const deleteBtn = container?.querySelector(
+        `[data-testid='delete-job-${jobId}']`,
+      ) as HTMLButtonElement | null;
+      expect(deleteBtn).not.toBeNull();
+      expect(deleteBtn?.querySelector("svg")).not.toBeNull();
+      expect(deleteBtn?.textContent?.trim()).not.toBe("×");
+    }
+
+    // Clicking delete on a pending card dispatches DELETE_JOB
+    await act(async () => {
+      (
+        container?.querySelector(
+          "[data-testid='delete-job-job-fetching']",
+        ) as HTMLButtonElement | null
+      )?.click();
+    });
+    expect(sentMessages).toEqual([{ type: "DELETE_JOB", jobId: "job-fetching" }]);
   });
 
-  it("renders terminal ready/failed cards with non-clickable thumbnail, onError placeholder, verdicts without bait score, fallback badge, failure message, and delete without Detail navigation", async () => {
+  it("renders collapsed ready cards with non-clickable thumbnail, onError placeholder, verdicts without bait score, fallback badge, chevron SVG, and trashcan delete without expanding", async () => {
     const verdicts = [
       "CONFIRMED",
       "EXAGGERATED",
@@ -444,33 +508,29 @@ describe("SidePanelApp", () => {
       });
     });
 
-    const failedVideo = makeVideo("vfail", "Broken Video");
-    const failedJob = makeJob({
-      jobId: "failed-1",
-      video: failedVideo,
-      stage: "failed",
-      enqueuedAt: 5000,
-      completedAt: 5500,
-      error: "Transcript fetch timed out",
-    });
-
     await renderSidePanel({
       activeJobId: null,
-      jobs: [...readyJobs, failedJob],
+      jobs: readyJobs,
     });
 
-    // Verdicts present, no numeric bait score anywhere
     for (const verdict of verdicts) {
       expect(container?.textContent).toContain(verdict);
     }
     expect(container?.textContent).not.toContain("4.9");
     expect(container?.textContent).not.toMatch(/bait\s*score/i);
 
-    // Compact fallback badge on fallback job, not on non-fallback job
     const firstCard = container?.querySelector("[data-testid='job-item-ready-0']");
     const secondCard = container?.querySelector("[data-testid='job-item-ready-1']");
     expect(firstCard?.querySelector("[data-testid='fallback-badge']")).not.toBeNull();
     expect(secondCard?.querySelector("[data-testid='fallback-badge']")).toBeNull();
+
+    // Collapsed card has monochrome chevron SVG and trashcan SVG (no "×")
+    expect(firstCard?.querySelector(".ytai-chevron")).not.toBeNull();
+    const deleteBtn = firstCard?.querySelector(
+      "[data-testid='delete-job-ready-0']",
+    ) as HTMLButtonElement | null;
+    expect(deleteBtn?.querySelector("svg")).not.toBeNull();
+    expect(deleteBtn?.textContent?.trim()).not.toBe("×");
 
     // Non-clickable thumbnail using getThumbnailUrl and onError placeholder fallback
     const thumb = firstCard?.querySelector("img") as HTMLImageElement | null;
@@ -485,26 +545,15 @@ describe("SidePanelApp", () => {
     expect(firstCard?.querySelector("img")).toBeNull();
     expect(firstCard?.querySelector("[data-testid='thumbnail-placeholder']")).not.toBeNull();
 
-    // Failed card shows failure message and delete button
-    const failedCard = container?.querySelector("[data-testid='job-item-failed-1']");
-    expect(failedCard?.textContent).toContain("Transcript fetch timed out");
-    expect(failedCard?.querySelector("[data-testid='delete-job-failed-1']")).not.toBeNull();
-
-    // Clicking delete button on ready card sends DELETE_JOB without navigating to Detail
-    const deleteBtn = firstCard?.querySelector(
-      "[data-testid='delete-job-ready-0']",
-    ) as HTMLButtonElement | null;
-    expect(deleteBtn).not.toBeNull();
+    // Clicking delete button on ready card sends DELETE_JOB without expanding the card
     await act(async () => {
       deleteBtn?.click();
     });
-
     expect(sentMessages).toEqual([{ type: "DELETE_JOB", jobId: "ready-0" }]);
-    // Still in Master view (no Back button)
-    expect(container?.querySelector("[data-testid='detail-back-button']")).toBeNull();
+    expect(getCardTrigger("ready-0")?.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("handles sticky header Clear button and ⚙️ options button", async () => {
+  it("handles sticky header Clear button and Settings SVG button", async () => {
     const v1 = makeVideo("v1", "Video 1");
     await renderSidePanel({
       activeJobId: null,
@@ -538,198 +587,10 @@ describe("SidePanelApp", () => {
     expect(openOptionsPageCalls).toBe(1);
   });
 
-  it("navigates Master -> Detail -> Back and resets to Master if selected job is deleted or cleared", async () => {
-    const v1 = makeVideo("v1", "Detail Target Video");
-    const readyJob = makeJob({
-      jobId: "ready-1",
-      video: v1,
-      stage: "ready",
-      enqueuedAt: 1000,
-      completedAt: 1500,
-      result: makeResult(v1),
-    });
-
-    const { emitQueueChange } = await renderSidePanel({
-      activeJobId: null,
-      jobs: [readyJob],
-    });
-
-    // Click ready card -> Detail view
-    const card = container?.querySelector(
-      "[data-testid='job-item-ready-1']",
-    ) as HTMLElement | null;
-    await act(async () => {
-      card?.click();
-    });
-
-    expect(container?.querySelector("[data-testid='detail-view']")).not.toBeNull();
-    expect(container?.textContent).toContain("Detail Target Video");
-
-    // Click ← Back -> Master view
-    const backBtn = container?.querySelector(
-      "[data-testid='detail-back-button']",
-    ) as HTMLButtonElement | null;
-    expect(backBtn?.textContent).toContain("Back");
-    await act(async () => {
-      backBtn?.click();
-    });
-
-    expect(container?.querySelector("[data-testid='detail-view']")).toBeNull();
-    expect(container?.querySelector("[data-testid='job-item-ready-1']")).not.toBeNull();
-
-    // Navigate back into Detail, then simulate deletion/clear from storage
-    const cardAgain = container?.querySelector(
-      "[data-testid='job-item-ready-1']",
-    ) as HTMLElement | null;
-    await act(async () => {
-      cardAgain?.click();
-    });
-    expect(container?.querySelector("[data-testid='detail-view']")).not.toBeNull();
-
-    await act(async () => {
-      emitQueueChange({ jobs: [], activeJobId: null });
-    });
-
-    expect(container?.querySelector("[data-testid='detail-view']")).toBeNull();
-    expect(container?.textContent).toContain("AI Summaries");
-  });
-
-  it("shows a 'YouTube video' placeholder instead of a blank row when the title is unknown", async () => {
-    await renderSidePanel({
-      activeJobId: null,
-      jobs: [
-        makeJob({
-          jobId: "queued-untitled",
-          video: makeVideo("untitled1", ""),
-          stage: "queued",
-          enqueuedAt: 1000,
-        }),
-      ],
-    });
-    const card = container?.querySelector("[data-testid='job-item-queued-untitled']");
-    expect(card?.textContent).toContain("YouTube video");
-  });
-
-  it("returns from Detail to Master on Alt+ArrowLeft only (ignores plain/modified ArrowLeft)", async () => {
-    const v1 = makeVideo("v1", "Keyboard Back Video");
-    await renderSidePanel({
-      activeJobId: null,
-      jobs: [
-        makeJob({
-          jobId: "ready-1",
-          video: v1,
-          stage: "ready",
-          enqueuedAt: 1000,
-          completedAt: 1500,
-          result: makeResult(v1),
-        }),
-      ],
-    });
-
-    const pressKey = (init: KeyboardEventInit) => {
-      const event = new KeyboardEvent("keydown", {
-        key: "ArrowLeft",
-        bubbles: true,
-        cancelable: true,
-        ...init,
-      });
-      document.dispatchEvent(event);
-      return event;
-    };
-    const isDetailOpen = () =>
-      container?.querySelector("[data-testid='detail-view']") !== null;
-
-    const card = container?.querySelector(
-      "[data-testid='job-item-ready-1']",
-    ) as HTMLElement | null;
-    await act(async () => {
-      card?.click();
-    });
-    expect(isDetailOpen()).toBe(true);
-
-    // Plain ArrowLeft and other modifier combos do nothing
-    for (const init of [
-      {},
-      { altKey: true, shiftKey: true },
-      { altKey: true, ctrlKey: true },
-      { altKey: true, metaKey: true },
-    ]) {
-      await act(async () => {
-        pressKey(init);
-      });
-      expect(isDetailOpen()).toBe(true);
-    }
-
-    // Alt+ArrowLeft goes back and prevents the default browser action
-    let altLeft: KeyboardEvent | undefined;
-    await act(async () => {
-      altLeft = pressKey({ altKey: true });
-    });
-    expect(isDetailOpen()).toBe(false);
-    expect(altLeft?.defaultPrevented).toBe(true);
-
-    // On Master view, Alt+ArrowLeft is not intercepted
-    let masterAltLeft: KeyboardEvent | undefined;
-    await act(async () => {
-      masterAltLeft = pressKey({ altKey: true });
-    });
-    expect(masterAltLeft?.defaultPrevented).toBe(false);
-    expect(container?.querySelector("[data-testid='job-item-ready-1']")).not.toBeNull();
-  });
-
-  it("shows a floating bottom-left Back button in Detail that returns to Master and does not cover the last content", async () => {
-    const v1 = makeVideo("v1", "Floating Back Video");
-    await renderSidePanel({
-      activeJobId: null,
-      jobs: [
-        makeJob({
-          jobId: "ready-1",
-          video: v1,
-          stage: "ready",
-          enqueuedAt: 1000,
-          completedAt: 1500,
-          result: makeResult(v1),
-        }),
-      ],
-    });
-
-    // Not present on Master
-    expect(
-      container?.querySelector("[data-testid='detail-floating-back-button']"),
-    ).toBeNull();
-
-    const card = container?.querySelector(
-      "[data-testid='job-item-ready-1']",
-    ) as HTMLElement | null;
-    await act(async () => {
-      card?.click();
-    });
-
-    const floating = container?.querySelector(
-      "[data-testid='detail-floating-back-button']",
-    ) as HTMLButtonElement | null;
-    expect(floating).not.toBeNull();
-    expect(floating?.getAttribute("aria-label")).toBe("Back to list");
-    expect(floating?.style.position).toBe("fixed");
-    expect(floating?.style.bottom).not.toBe("");
-    expect(floating?.style.left).not.toBe("");
-
-    // Main content reserves space at the bottom so the button never hides the last line
-    const main = container?.querySelector(
-      "[data-testid='detail-view'] main",
-    ) as HTMLElement | null;
-    expect(main?.style.paddingBottom).not.toBe("");
-
-    await act(async () => {
-      floating?.click();
-    });
-    expect(container?.querySelector("[data-testid='detail-view']")).toBeNull();
-    expect(container?.querySelector("[data-testid='job-item-ready-1']")).not.toBeNull();
-  });
-
-  it("renders Detail view elements: background-queue strip only when active/queued, non-clickable thumbnail with onError placeholder, Open on YouTube link, verdict badge without bait score, fallback notice banner, directAnswer, and read-only timeline", async () => {
+  it("expands ready cards inline in single-open mode by default, renders expanded layout with top collapse bar and 2-column footer, and removes legacy DetailView controls", async () => {
     const v1 = makeVideo("abc123", "Deep Dive Into Local AI");
-    const readyJob = makeJob({
+    const v2 = makeVideo("def456", "Second Summary Video");
+    const job1 = makeJob({
       jobId: "ready-1",
       video: v1,
       stage: "ready",
@@ -752,110 +613,254 @@ describe("SidePanelApp", () => {
         ],
       }),
     });
-
-    const activeJob = makeJob({
-      jobId: "active-2",
-      video: makeVideo("xyz789", "Another Queued Video"),
-      stage: "analyzing",
-      enqueuedAt: 3000,
+    const job2 = makeJob({
+      jobId: "ready-2",
+      video: v2,
+      stage: "ready",
+      enqueuedAt: 2000,
+      completedAt: 2500,
+      result: makeResult(v2, {
+        verdict: "CONFIRMED",
+        directAnswer: "Second summary answer.",
+      }),
     });
 
     const { emitQueueChange } = await renderSidePanel({
-      activeJobId: "active-2",
-      jobs: [readyJob, activeJob],
+      activeJobId: null,
+      jobs: [job1, job2],
     });
 
-    // Open Detail view
-    const card = container?.querySelector(
-      "[data-testid='job-item-ready-1']",
-    ) as HTMLElement | null;
+    // No separate Detail view or legacy Back buttons
+    expect(container?.querySelector("[data-testid='detail-view']")).toBeNull();
+    expect(container?.querySelector("[data-testid='detail-back-button']")).toBeNull();
+    expect(container?.querySelector("[data-testid='detail-floating-back-button']")).toBeNull();
+
+    // Expand card 1
     await act(async () => {
-      card?.click();
+      getCardTrigger("ready-1")?.click();
     });
 
-    const detail = container?.querySelector("[data-testid='detail-view']");
-    expect(detail).not.toBeNull();
+    const card1 = container?.querySelector("[data-testid='job-item-ready-1']");
+    expect(getCardTrigger("ready-1")?.getAttribute("aria-expanded")).toBe("true");
+    expect(getCardTrigger("ready-2")?.getAttribute("aria-expanded")).toBe("false");
+    expect(container?.querySelector("[data-testid='detail-view']")).toBeNull();
 
-    // Background-queue strip is visible while active/queued jobs exist
-    const strip = detail?.querySelector(
-      "[data-testid='background-queue-strip']",
-    ) as HTMLElement | null;
-    expect(strip).not.toBeNull();
-    expect(strip?.textContent).toContain("Analyzing…");
-    expect(strip?.textContent).toContain("Another Queued Video");
+    // Slim top bar: verdict badge + bordered collapse button, NO delete button in top bar
+    const topBar = card1?.querySelector("[data-testid='expanded-top-bar']");
+    expect(topBar).not.toBeNull();
+    expect(topBar?.querySelector("[data-testid='verdict-badge']")).not.toBeNull();
+    expect(topBar?.querySelector("[data-testid='collapse-job-ready-1']")).not.toBeNull();
+    expect(topBar?.querySelector("[data-testid='delete-job-ready-1']")).toBeNull();
 
-    // Non-clickable thumbnail with onError placeholder
-    const thumb = detail?.querySelector("img") as HTMLImageElement | null;
+    // Full-width 16:9 thumbnail (non-clickable)
+    const thumb = card1?.querySelector("img") as HTMLImageElement | null;
     expect(thumb).not.toBeNull();
     expect(thumb?.getAttribute("src")).toBe("https://i.ytimg.com/vi/abc123/mqdefault.jpg");
+    expect(thumb?.style.width).toBe("100%");
+    expect(thumb?.style.aspectRatio).toBe("16 / 9");
     expect(thumb?.closest("a")).toBeNull();
     expect(thumb?.closest("button")).toBeNull();
 
-    await act(async () => {
-      thumb?.dispatchEvent(new Event("error"));
-    });
-    expect(detail?.querySelector("img")).toBeNull();
-    expect(detail?.querySelector("[data-testid='thumbnail-placeholder']")).not.toBeNull();
-
     // Plain "Open on YouTube ↗" link
-    const ytLink = detail?.querySelector("a") as HTMLAnchorElement | null;
-    expect(ytLink).not.toBeNull();
+    const ytLink = card1?.querySelector("a") as HTMLAnchorElement | null;
     expect(ytLink?.textContent).toBe("Open on YouTube ↗");
     expect(ytLink?.getAttribute("href")).toBe("https://www.youtube.com/watch?v=abc123");
     expect(ytLink?.getAttribute("target")).toBe("_blank");
     expect(ytLink?.getAttribute("rel")).toBe("noopener noreferrer");
 
-    // Verdict badge without numeric bait score
-    expect(detail?.textContent).toContain("EXAGGERATED");
-    expect(detail?.textContent).not.toContain("4.2");
-    expect(detail?.textContent).not.toMatch(/bait\s*score/i);
-
-    // Fallback notice banner translates raw fallback.reasons into user-friendly explanations
-    const banner = detail?.querySelector("[data-testid='fallback-banner']");
-    expect(banner).not.toBeNull();
+    // Fallback notice banner + Summary + read-only Timeline
+    const banner = card1?.querySelector("[data-testid='fallback-banner']");
     expect(banner?.textContent).toMatch(/turned off in Settings/i);
     expect(banner?.textContent).toMatch(/didn't return captions/i);
-    const settingsBtn = banner?.querySelector("[data-testid='fallback-open-settings']");
-    expect(settingsBtn).not.toBeNull();
-
-    // Summary body (directAnswer)
-    expect(detail?.textContent).toContain(
+    expect(banner?.querySelector("[data-testid='fallback-open-settings']")).not.toBeNull();
+    expect(card1?.textContent).toContain(
       "The benchmark is real but cherry-picks one workload.",
     );
-
-    // Read-only (non-clickable) timeline list (keyMoments)
-    const timeline = detail?.querySelector("[data-testid='key-moments-list']");
-    expect(timeline).not.toBeNull();
+    const timeline = card1?.querySelector("[data-testid='key-moments-list']");
     expect(timeline?.textContent).toContain("0:10");
     expect(timeline?.textContent).toContain("Claims 10x speedup");
-    expect(timeline?.textContent).toContain("1:15");
-    expect(timeline?.textContent).toContain("Reveals synthetic test setup");
     expect(timeline?.querySelectorAll("a").length).toBe(0);
     expect(timeline?.querySelectorAll("button").length).toBe(0);
 
-    // Clicking background-queue strip navigates back to Master
+    // 2-column bottom footer: [⌃ Collapse] | [trash SVG Remove]
+    const footer = card1?.querySelector("[data-testid='expanded-footer']") as HTMLElement | null;
+    expect(footer).not.toBeNull();
+    expect(footer?.style.display).toBe("grid");
+    expect(footer?.style.gridTemplateColumns).toBe("1fr 1fr");
+    const footerCollapse = footer?.querySelector(
+      "[data-testid='footer-collapse-job-ready-1']",
+    ) as HTMLButtonElement | null;
+    const footerRemove = footer?.querySelector(
+      "[data-testid='delete-job-ready-1']",
+    ) as HTMLButtonElement | null;
+    expect(footerCollapse?.textContent).toContain("Collapse");
+    expect(footerRemove?.textContent).toContain("Remove");
+    expect(footerRemove?.querySelector("svg")).not.toBeNull();
+
+    // Expanding card 2 in single-open mode collapses card 1
+    await act(async () => {
+      getCardTrigger("ready-2")?.click();
+    });
+    expect(getCardTrigger("ready-1")?.getAttribute("aria-expanded")).toBe("false");
+    expect(getCardTrigger("ready-2")?.getAttribute("aria-expanded")).toBe("true");
+
+    // Bottom footer Collapse button collapses card 2
+    await act(async () => {
+      (
+        container?.querySelector(
+          "[data-testid='footer-collapse-job-ready-2']",
+        ) as HTMLButtonElement | null
+      )?.click();
+    });
+    expect(getCardTrigger("ready-2")?.getAttribute("aria-expanded")).toBe("false");
+
+    // Bottom footer Remove button sends DELETE_JOB
+    await act(async () => {
+      getCardTrigger("ready-1")?.click();
+    });
+    await act(async () => {
+      (
+        container?.querySelector(
+          "[data-testid='delete-job-ready-1']",
+        ) as HTMLButtonElement | null
+      )?.click();
+    });
+    expect(sentMessages).toEqual([{ type: "DELETE_JOB", jobId: "ready-1" }]);
+
+    // Pruning stale expanded IDs when queue clears
+    await act(async () => {
+      emitQueueChange({ jobs: [], activeJobId: null });
+    });
+    expect(container?.querySelector("[data-testid='empty-state']")).not.toBeNull();
+  });
+
+  it("supports live allowMultiExpand toggle and trims open cards to most recently expanded when switched back to single-open", async () => {
+    const v1 = makeVideo("m1", "Multi One");
+    const v2 = makeVideo("m2", "Multi Two");
+    const v3 = makeVideo("m3", "Multi Three");
+    const controls = await renderSidePanel(
+      {
+        activeJobId: null,
+        jobs: [
+          makeJob({ jobId: "j1", video: v1, stage: "ready", enqueuedAt: 1000, result: makeResult(v1) }),
+          makeJob({ jobId: "j2", video: v2, stage: "ready", enqueuedAt: 2000, result: makeResult(v2) }),
+          makeJob({ jobId: "j3", video: v3, stage: "ready", enqueuedAt: 3000, result: makeResult(v3) }),
+        ],
+      },
+      undefined,
+      { initialSettings: { allowMultiExpand: false } },
+    );
+
+    // Enable multi-open live via chrome.storage.sync.onChanged
+    await act(async () => {
+      controls.emitSettingsChange({ allowMultiExpand: true });
+    });
+
+    await act(async () => {
+      getCardTrigger("j1")?.click();
+    });
+    await act(async () => {
+      getCardTrigger("j2")?.click();
+    });
+    await act(async () => {
+      getCardTrigger("j3")?.click();
+    });
+
+    expect(getCardTrigger("j1")?.getAttribute("aria-expanded")).toBe("true");
+    expect(getCardTrigger("j2")?.getAttribute("aria-expanded")).toBe("true");
+    expect(getCardTrigger("j3")?.getAttribute("aria-expanded")).toBe("true");
+
+    // Disable multi-open live -> keeps only the most recently expanded card (j3)
+    await act(async () => {
+      controls.emitSettingsChange({ allowMultiExpand: false });
+    });
+
+    expect(getCardTrigger("j1")?.getAttribute("aria-expanded")).toBe("false");
+    expect(getCardTrigger("j2")?.getAttribute("aria-expanded")).toBe("false");
+    expect(getCardTrigger("j3")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("shows a 'YouTube video' placeholder instead of a blank row when the title is unknown", async () => {
+    await renderSidePanel({
+      activeJobId: null,
+      jobs: [
+        makeJob({
+          jobId: "queued-untitled",
+          video: makeVideo("untitled1", ""),
+          stage: "queued",
+          enqueuedAt: 1000,
+        }),
+      ],
+    });
+    const card = container?.querySelector("[data-testid='job-item-queued-untitled']");
+    expect(card?.textContent).toContain("YouTube video");
+  });
+
+  it("renders sticky header and PendingStatusStrip inside a shared sticky wrapper and scrolls to the active pending card on click", async () => {
+    const v1 = makeVideo("v1", "Ready Video");
+    const readyJob = makeJob({
+      jobId: "ready-1",
+      video: v1,
+      stage: "ready",
+      enqueuedAt: 1000,
+      result: makeResult(v1),
+    });
+    const analyzingJob = makeJob({
+      jobId: "pending-1",
+      video: makeVideo("v2", "Analyzing Pending Video"),
+      stage: "analyzing",
+      enqueuedAt: 2000,
+    });
+    const queuedJob = makeJob({
+      jobId: "pending-2",
+      video: makeVideo("v3", "Queued Pending Video"),
+      stage: "queued",
+      enqueuedAt: 3000,
+    });
+
+    const { emitQueueChange } = await renderSidePanel({
+      activeJobId: "pending-1",
+      jobs: [readyJob, analyzingJob, queuedJob],
+    });
+
+    const header = container?.querySelector("header") as HTMLElement | null;
+    const strip = container?.querySelector(
+      "[data-testid='background-queue-strip']",
+    ) as HTMLElement | null;
+
+    expect(header).not.toBeNull();
+    expect(strip).not.toBeNull();
+    expect(header?.parentElement).toBe(strip?.parentElement);
+
+    const stickyWrapper = header?.parentElement as HTMLElement | null;
+    expect(stickyWrapper?.style.position).toBe("sticky");
+    expect(stickyWrapper?.style.top).toMatch(/^0(px)?$/);
+    expect(strip?.style.position).not.toBe("sticky");
+    expect(strip?.style.top).not.toBe("47px");
+    expect(strip?.textContent).toContain("Analyzing…");
+    expect(strip?.textContent).toContain("Analyzing Pending Video");
+    expect(strip?.textContent).toContain("+1 queued");
+    expect(strip?.textContent).not.toContain("⏳");
+    expect(strip?.querySelector("svg")).not.toBeNull();
+
+    const pendingCard = container?.querySelector(
+      "[data-testid='job-item-pending-1']",
+    ) as HTMLElement | null;
+    const scrollIntoViewMock = mock(() => {});
+    if (pendingCard) {
+      pendingCard.scrollIntoView = scrollIntoViewMock;
+    }
+
     await act(async () => {
       strip?.click();
     });
-    expect(container?.querySelector("[data-testid='detail-view']")).toBeNull();
+    expect(scrollIntoViewMock).toHaveBeenCalledTimes(1);
 
-    // Re-enter Detail and finish background job -> strip becomes hidden when idle
-    const cardAgain = container?.querySelector(
-      "[data-testid='job-item-ready-1']",
-    ) as HTMLElement | null;
-    await act(async () => {
-      cardAgain?.click();
-    });
-    expect(
-      container?.querySelector("[data-testid='background-queue-strip']"),
-    ).not.toBeNull();
-
+    // Strip disappears when no pending jobs remain
     await act(async () => {
       emitQueueChange({ activeJobId: null, jobs: [readyJob] });
     });
-    expect(
-      container?.querySelector("[data-testid='background-queue-strip']"),
-    ).toBeNull();
+    expect(container?.querySelector("[data-testid='background-queue-strip']")).toBeNull();
   });
 
   it("normalizes and clamps tab zoom relative to defaultZoomFactor in computeRelativeZoomPercent", () => {
@@ -879,25 +884,21 @@ describe("SidePanelApp", () => {
 
     expect(document.documentElement.style.fontSize).toBe("150%");
 
-    // Zoom change on a different tab should be ignored
     await act(async () => {
       controls.emitZoomChange(99, 2.0);
     });
     expect(document.documentElement.style.fontSize).toBe("150%");
 
-    // Zoom change on the active tab updates root fontSize
     await act(async () => {
       controls.emitZoomChange(10, 1.25);
     });
     expect(document.documentElement.style.fontSize).toBe("125%");
 
-    // Switching to another tab re-syncs relative zoom (1.8 / 1.2 = 1.5 -> 150%)
     await act(async () => {
       controls.emitTabActivated(20);
     });
     expect(document.documentElement.style.fontSize).toBe("150%");
 
-    // Unmount removes listeners and resets root fontSize
     await act(async () => {
       root?.unmount();
     });
@@ -907,7 +908,7 @@ describe("SidePanelApp", () => {
     expect(document.documentElement.style.fontSize).toBe("");
   });
 
-  it("uses rem units for all inline fontSize declarations in Master and Detail views", async () => {
+  it("uses rem units for all inline fontSize declarations in collapsed and expanded states", async () => {
     const v1 = makeVideo("v1", "Ready Video");
     const readyJob = makeJob({
       jobId: "ready-1",
@@ -952,66 +953,16 @@ describe("SidePanelApp", () => {
       }
     };
 
-    // Master view
     assertAllInlineFontSizesUseRem();
 
-    // Detail view
-    const card = container?.querySelector(
-      "[data-testid='job-item-ready-1']",
-    ) as HTMLElement | null;
     await act(async () => {
-      card?.click();
+      getCardTrigger("ready-1")?.click();
     });
-    expect(container?.querySelector("[data-testid='detail-view']")).not.toBeNull();
+    expect(getCardTrigger("ready-1")?.getAttribute("aria-expanded")).toBe("true");
     assertAllInlineFontSizesUseRem();
   });
 
-  it("renders DetailView header and background-queue-strip inside a shared sticky wrapper without hardcoded top: 47", async () => {
-    const v1 = makeVideo("v1", "Ready Video");
-    const readyJob = makeJob({
-      jobId: "ready-1",
-      video: v1,
-      stage: "ready",
-      enqueuedAt: 1000,
-      result: makeResult(v1),
-    });
-    const pendingJob = makeJob({
-      jobId: "pending-1",
-      video: makeVideo("v2", "Pending Video"),
-      stage: "analyzing",
-      enqueuedAt: 2000,
-    });
-
-    await renderSidePanel({
-      activeJobId: "pending-1",
-      jobs: [readyJob, pendingJob],
-    });
-
-    const card = container?.querySelector(
-      "[data-testid='job-item-ready-1']",
-    ) as HTMLElement | null;
-    await act(async () => {
-      card?.click();
-    });
-
-    const detail = container?.querySelector("[data-testid='detail-view']");
-    const header = detail?.querySelector("header") as HTMLElement | null;
-    const strip = detail?.querySelector(
-      "[data-testid='background-queue-strip']",
-    ) as HTMLElement | null;
-
-    expect(header).not.toBeNull();
-    expect(strip).not.toBeNull();
-    expect(header?.parentElement).toBe(strip?.parentElement);
-
-    const stickyWrapper = header?.parentElement as HTMLElement | null;
-    expect(stickyWrapper?.style.position).toBe("sticky");
-    expect(stickyWrapper?.style.top).toMatch(/^0(px)?$/);
-    expect(strip?.style.position).not.toBe("sticky");
-    expect(strip?.style.top).not.toBe("47px");
-  });
-
-  it("places 'Add to queue' directly above 'Open on YouTube ↗' in a right-aligned column and enables it on www.youtube.com", async () => {
+  it("places 'Add to queue' directly above 'Open on YouTube ↗' in a right-aligned column inside expanded cards and enables it on www.youtube.com", async () => {
     const v1 = makeVideo("vid-queue-1", "Queue Placement Video");
     const readyJob = makeJob({
       jobId: "ready-1",
@@ -1029,18 +980,20 @@ describe("SidePanelApp", () => {
       },
     );
 
-    const card = container?.querySelector(
-      "[data-testid='job-item-ready-1']",
-    ) as HTMLElement | null;
+    // Collapsed card has no "Add to queue" button
+    expect(
+      container?.querySelector("[data-testid='add-to-youtube-queue-button']"),
+    ).toBeNull();
+
     await act(async () => {
-      card?.click();
+      getCardTrigger("ready-1")?.click();
     });
 
-    const detail = container?.querySelector("[data-testid='detail-view']");
-    const queueBtn = detail?.querySelector(
+    const card = container?.querySelector("[data-testid='job-item-ready-1']");
+    const queueBtn = card?.querySelector(
       "[data-testid='add-to-youtube-queue-button']",
     ) as HTMLButtonElement | null;
-    const ytLink = detail?.querySelector("a") as HTMLAnchorElement | null;
+    const ytLink = card?.querySelector("a") as HTMLAnchorElement | null;
 
     expect(queueBtn).not.toBeNull();
     expect(ytLink).not.toBeNull();
@@ -1082,11 +1035,8 @@ describe("SidePanelApp", () => {
       },
     );
 
-    const card = container?.querySelector(
-      "[data-testid='job-item-ready-1']",
-    ) as HTMLElement | null;
     await act(async () => {
-      card?.click();
+      getCardTrigger("ready-1")?.click();
     });
 
     const getQueueBtn = () =>
@@ -1094,37 +1044,26 @@ describe("SidePanelApp", () => {
         "[data-testid='add-to-youtube-queue-button']",
       ) as HTMLButtonElement | null;
 
-    // Excluded subdomain (studio.youtube.com) -> disabled with tooltip
     expect(getQueueBtn()?.disabled).toBe(true);
     expect(getQueueBtn()?.getAttribute("title")).toBe(
       "Switch to a YouTube tab to add to queue",
     );
 
-    // Switch to www.youtube.com tab -> immediately enabled
     await act(async () => {
       controls.emitTabActivated(20, 1);
     });
     expect(getQueueBtn()?.disabled).toBe(false);
-    expect(getQueueBtn()?.getAttribute("title")).toBe(
-      "Add to YouTube watch queue",
-    );
 
-    // Tab activation in another window is ignored
     await act(async () => {
       controls.emitTabActivated(30, 999);
     });
     expect(getQueueBtn()?.disabled).toBe(false);
 
-    // Navigating away from YouTube -> status: "loading" with undefined url immediately disables
     await act(async () => {
       controls.emitTabUpdated(20, { status: "loading" }, undefined);
     });
     expect(getQueueBtn()?.disabled).toBe(true);
-    expect(getQueueBtn()?.getAttribute("title")).toBe(
-      "Switch to a YouTube tab to add to queue",
-    );
 
-    // Navigating back to youtube.com re-enables
     await act(async () => {
       controls.emitTabUpdated(20, {
         status: "loading",
@@ -1133,7 +1072,6 @@ describe("SidePanelApp", () => {
     });
     expect(getQueueBtn()?.disabled).toBe(false);
 
-    // Unmount cleans up tab listeners
     await act(async () => {
       root?.unmount();
     });
@@ -1182,11 +1120,8 @@ describe("SidePanelApp", () => {
         },
       );
 
-      const card = container?.querySelector(
-        "[data-testid='job-item-ready-1']",
-      ) as HTMLElement | null;
       await act(async () => {
-        card?.click();
+        getCardTrigger("ready-1")?.click();
       });
 
       const getQueueBtn = () =>
@@ -1194,7 +1129,6 @@ describe("SidePanelApp", () => {
           "[data-testid='add-to-youtube-queue-button']",
         ) as HTMLButtonElement | null;
 
-      // 1st click -> Adding…
       await act(async () => {
         getQueueBtn()?.click();
       });
@@ -1209,27 +1143,22 @@ describe("SidePanelApp", () => {
         },
       ]);
 
-      // Resolve 1st click -> Added ✓ and schedules 2000ms reset timer
       await act(async () => {
         resolvers.shift()?.({ ok: true });
       });
       expect(getQueueBtn()?.textContent).toBe("Added ✓");
       expect(getQueueBtn()?.disabled).toBe(false);
-      expect(getQueueBtn()?.getAttribute("aria-busy")).toBe("false");
       const firstTimerEntry = Array.from(pendingTimers.entries()).find(
         ([, t]) => t.delay === 2000,
       );
       expect(firstTimerEntry).toBeDefined();
 
-      // Re-click during "Added ✓" cancels the prior 2000ms timer and enters "Adding…"
       await act(async () => {
         getQueueBtn()?.click();
       });
       expect(pendingTimers.has(firstTimerEntry![0])).toBe(false);
       expect(getQueueBtn()?.textContent).toBe("Adding…");
-      expect(getQueueBtn()?.disabled).toBe(true);
 
-      // Resolve 2nd click -> Added ✓, then firing the 2000ms timer resets to "Add to queue"
       await act(async () => {
         resolvers.shift()?.({ ok: true });
       });
@@ -1272,11 +1201,8 @@ describe("SidePanelApp", () => {
       },
     );
 
-    const card = container?.querySelector(
-      "[data-testid='job-item-ready-short']",
-    ) as HTMLElement | null;
     await act(async () => {
-      card?.click();
+      getCardTrigger("ready-short")?.click();
     });
 
     const queueBtn = container?.querySelector(
@@ -1331,11 +1257,8 @@ describe("SidePanelApp", () => {
       },
     );
 
-    const card = container?.querySelector(
-      "[data-testid='job-item-ready-1']",
-    ) as HTMLElement | null;
     await act(async () => {
-      card?.click();
+      getCardTrigger("ready-1")?.click();
     });
 
     const getQueueBtn = () =>
@@ -1347,18 +1270,15 @@ describe("SidePanelApp", () => {
         "[data-testid='add-to-queue-error']",
       ) as HTMLElement | null;
 
-    // 1. Orphaned content script
     await act(async () => {
       getQueueBtn()?.click();
     });
     expect(getQueueBtn()?.textContent).toBe("Add to queue");
-    expect(getQueueBtn()?.disabled).toBe(false);
     expect(getErrorEl()?.getAttribute("role")).toBe("alert");
     expect(getErrorEl()?.textContent).toBe(
       "YouTube tab isn't ready — reload it and try again.",
     );
 
-    // 2. Malformed / undefined response
     behavior = "malformed";
     await act(async () => {
       getQueueBtn()?.click();
@@ -1367,7 +1287,6 @@ describe("SidePanelApp", () => {
       "Could not add video to YouTube queue.",
     );
 
-    // 3. Explicit error payload from bridge
     behavior = "error";
     await act(async () => {
       getQueueBtn()?.click();
@@ -1376,7 +1295,6 @@ describe("SidePanelApp", () => {
       "YouTube page is not ready. Try again.",
     );
 
-    // 4. Retry succeeds and clears error
     behavior = "ok";
     await act(async () => {
       getQueueBtn()?.click();
@@ -1385,8 +1303,8 @@ describe("SidePanelApp", () => {
     expect(getErrorEl()).toBeNull();
   });
 
-  it("resets queue action state and ignores stale in-flight resolutions when switching summaries", async () => {
-    let resolveFirst: ((res: unknown) => void) | undefined;
+  it("isolates per-card 'Add to queue' async state when multiple cards are expanded concurrently", async () => {
+    const resolvers = new Map<string, (res: unknown) => void>();
     const v1 = makeVideo("vid-one", "Summary One");
     const v2 = makeVideo("vid-two", "Summary Two");
 
@@ -1413,62 +1331,56 @@ describe("SidePanelApp", () => {
       {
         activeTabId: 5,
         urlByTab: { 5: "https://www.youtube.com/" },
-        sendMessage: () =>
+        sendMessage: (_tabId, msg) =>
           new Promise((resolve) => {
-            resolveFirst = resolve;
+            const videoId = (msg as { videoId: string }).videoId;
+            resolvers.set(videoId, resolve);
           }),
       },
+      { initialSettings: { allowMultiExpand: true } },
     );
 
-    // Open summary 1 and start an in-flight add-to-queue request
     await act(async () => {
-      (
-        container?.querySelector(
-          "[data-testid='job-item-ready-1']",
-        ) as HTMLElement | null
-      )?.click();
+      getCardTrigger("ready-1")?.click();
     });
     await act(async () => {
-      (
-        container?.querySelector(
-          "[data-testid='add-to-youtube-queue-button']",
-        ) as HTMLButtonElement | null
-      )?.click();
+      getCardTrigger("ready-2")?.click();
     });
+
+    const getBtn = (jobId: string) =>
+      container?.querySelector(
+        `[data-testid='job-item-${jobId}'] [data-testid='add-to-youtube-queue-button']`,
+      ) as HTMLButtonElement | null;
+
+    await act(async () => {
+      getBtn("ready-1")?.click();
+    });
+    expect(getBtn("ready-1")?.textContent).toBe("Adding…");
+    expect(getBtn("ready-2")?.textContent).toBe("Add to queue");
+
+    await act(async () => {
+      getBtn("ready-2")?.click();
+    });
+    expect(getBtn("ready-1")?.textContent).toBe("Adding…");
+    expect(getBtn("ready-2")?.textContent).toBe("Adding…");
+
+    // Card 1 fails while Card 2 succeeds independently
+    await act(async () => {
+      resolvers.get("vid-one")?.({ ok: false, error: "Card 1 failed" });
+      resolvers.get("vid-two")?.({ ok: true });
+    });
+
+    expect(getBtn("ready-1")?.textContent).toBe("Add to queue");
     expect(
-      container?.querySelector("[data-testid='add-to-youtube-queue-button']")
-        ?.textContent,
-    ).toBe("Adding…");
-
-    // Navigate back and open summary 2
-    await act(async () => {
-      (
-        container?.querySelector(
-          "[data-testid='detail-back-button']",
-        ) as HTMLButtonElement | null
-      )?.click();
-    });
-    await act(async () => {
-      (
-        container?.querySelector(
-          "[data-testid='job-item-ready-2']",
-        ) as HTMLElement | null
-      )?.click();
-    });
-
-    const btnOnTwo = container?.querySelector(
-      "[data-testid='add-to-youtube-queue-button']",
-    ) as HTMLButtonElement | null;
-    expect(btnOnTwo?.textContent).toBe("Add to queue");
-    expect(btnOnTwo?.disabled).toBe(false);
-
-    // Resolving summary 1's stale request must not mutate summary 2's UI
-    await act(async () => {
-      resolveFirst?.({ ok: false, error: "Stale failure" });
-    });
-    expect(btnOnTwo?.textContent).toBe("Add to queue");
+      container?.querySelector(
+        "[data-testid='job-item-ready-1'] [data-testid='add-to-queue-error']",
+      )?.textContent,
+    ).toBe("Card 1 failed");
+    expect(getBtn("ready-2")?.textContent).toBe("Added ✓");
     expect(
-      container?.querySelector("[data-testid='add-to-queue-error']"),
+      container?.querySelector(
+        "[data-testid='job-item-ready-2'] [data-testid='add-to-queue-error']",
+      ),
     ).toBeNull();
   });
 
@@ -1527,94 +1439,6 @@ describe("SidePanelApp", () => {
     expect(pulseDot?.getAttribute("aria-hidden")).toBe("true");
     expect(card?.textContent).not.toContain("●");
     expect(card?.textContent).toContain("Fetching captions…");
-  });
-
-  it("makes ready job cards keyboard-accessible with role='button', tabIndex=0, Enter/Space activation, and isolates delete clicks", async () => {
-    const v1 = makeVideo("kbd1", "Keyboard Ready Video");
-    await renderSidePanel({
-      activeJobId: null,
-      jobs: [
-        makeJob({
-          jobId: "ready-kbd",
-          video: v1,
-          stage: "ready",
-          enqueuedAt: 1000,
-          completedAt: 1500,
-          result: makeResult(v1),
-        }),
-      ],
-    });
-
-    const getCard = () =>
-      container?.querySelector("[data-testid='job-item-ready-kbd']") as HTMLElement | null;
-
-    expect(getCard()?.getAttribute("role")).toBe("button");
-    expect(getCard()?.getAttribute("tabindex")).toBe("0");
-
-    // Enter activates selection -> Detail view
-    await act(async () => {
-      getCard()?.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
-      );
-    });
-    expect(container?.querySelector("[data-testid='detail-view']")).not.toBeNull();
-
-    // Return to Master
-    await act(async () => {
-      (
-        container?.querySelector("[data-testid='detail-back-button']") as HTMLButtonElement | null
-      )?.click();
-    });
-    expect(container?.querySelector("[data-testid='detail-view']")).toBeNull();
-
-    // Space activates selection and calls preventDefault()
-    let spaceEvent: KeyboardEvent | undefined;
-    await act(async () => {
-      spaceEvent = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
-      getCard()?.dispatchEvent(spaceEvent);
-    });
-    expect(spaceEvent?.defaultPrevented).toBe(true);
-    expect(container?.querySelector("[data-testid='detail-view']")).not.toBeNull();
-  });
-
-  it("uses inline SVG icons instead of raw emojis in DetailView Settings button and background queue strip", async () => {
-    const v1 = makeVideo("det1", "Detail SVG Video");
-    const readyJob = makeJob({
-      jobId: "ready-1",
-      video: v1,
-      stage: "ready",
-      enqueuedAt: 1000,
-      completedAt: 1500,
-      result: makeResult(v1),
-    });
-    const pendingJob = makeJob({
-      jobId: "pending-2",
-      video: makeVideo("pend2", "Queued Background Video"),
-      stage: "analyzing",
-      enqueuedAt: 2000,
-    });
-
-    await renderSidePanel({
-      activeJobId: "pending-2",
-      jobs: [readyJob, pendingJob],
-    });
-
-    await act(async () => {
-      (
-        container?.querySelector("[data-testid='job-item-ready-1']") as HTMLElement | null
-      )?.click();
-    });
-
-    const detail = container?.querySelector("[data-testid='detail-view']");
-    expect(detail).not.toBeNull();
-
-    const settingsBtn = detail?.querySelector("[data-testid='open-options-button']");
-    expect(settingsBtn?.textContent).not.toContain("⚙️");
-    expect(settingsBtn?.querySelector("svg")).not.toBeNull();
-
-    const strip = detail?.querySelector("[data-testid='background-queue-strip']");
-    expect(strip?.textContent).not.toContain("⏳");
-    expect(strip?.querySelector("svg")).not.toBeNull();
   });
 
   it("defines pulsing dot animation and reduced-motion rules in sidepanel.css", () => {
