@@ -4,7 +4,7 @@ import {
   activateJob,
   clearSessionQueue,
   completeJob,
-  deleteTerminalJob,
+  deleteJob,
   enqueueJob,
   failJob,
   getNextQueuedJob,
@@ -220,7 +220,7 @@ describe("queue-store (chrome.storage.session)", () => {
     expect(trimmed.activeJobId).toBe("active-1");
   });
 
-  it("deletes only terminal (ready/failed) jobs and refuses to delete queued/active jobs", async () => {
+  it("deletes terminal (ready/failed) jobs and ignores unknown jobIds", async () => {
     installSessionStorageMock();
 
     const a = await enqueueJob(makeVideo("vidA"));
@@ -231,26 +231,76 @@ describe("queue-store (chrome.storage.session)", () => {
     await completeJob(a.job!.jobId, makeResult(makeVideo("vidA")), 100);
     await activateJob(b.job!.jobId);
 
-    // Deleting active (b) or queued (c) must be a no-op
-    expect((await deleteTerminalJob(b.job!.jobId)).jobs.map((j) => j.jobId)).toEqual([
-      a.job!.jobId,
-      b.job!.jobId,
-      c.job!.jobId,
-    ]);
-    expect((await deleteTerminalJob(c.job!.jobId)).jobs.map((j) => j.jobId)).toEqual([
+    // Unknown jobId is a no-op
+    const afterUnknown = await deleteJob("non-existent");
+    expect(afterUnknown.jobs.map((j) => j.jobId)).toEqual([
       a.job!.jobId,
       b.job!.jobId,
       c.job!.jobId,
     ]);
 
     // Deleting ready (a) succeeds
-    const afterDeleteReady = await deleteTerminalJob(a.job!.jobId);
+    const afterDeleteReady = await deleteJob(a.job!.jobId);
     expect(afterDeleteReady.jobs.map((j) => j.jobId)).toEqual([b.job!.jobId, c.job!.jobId]);
+    expect(afterDeleteReady.activeJobId).toBe(b.job!.jobId);
 
     // Fail b, then delete failed (b) succeeds
     await failJob(b.job!.jobId, "err", 100);
-    const afterDeleteFailed = await deleteTerminalJob(b.job!.jobId);
+    const afterDeleteFailed = await deleteJob(b.job!.jobId);
     expect(afterDeleteFailed.jobs.map((j) => j.jobId)).toEqual([c.job!.jobId]);
+  });
+
+  it("deletes a queued job without disturbing activeJobId", async () => {
+    installSessionStorageMock();
+
+    const a = await enqueueJob(makeVideo("vidA"));
+    const b = await enqueueJob(makeVideo("vidB"));
+    const c = await enqueueJob(makeVideo("vidC"));
+
+    await activateJob(a.job!.jobId);
+
+    const afterDeleteQueued = await deleteJob(b.job!.jobId);
+    expect(afterDeleteQueued.jobs.map((j) => j.jobId)).toEqual([a.job!.jobId, c.job!.jobId]);
+    expect(afterDeleteQueued.activeJobId).toBe(a.job!.jobId);
+
+    const persisted = await getSessionQueue();
+    expect(persisted).toEqual(afterDeleteQueued);
+  });
+
+  it("deletes an active fetching or analyzing job, clears activeJobId, and ignores stale updates", async () => {
+    installSessionStorageMock();
+
+    // Active fetching job
+    const a = await enqueueJob(makeVideo("vidA"));
+    const b = await enqueueJob(makeVideo("vidB"));
+    const jobA = a.job!.jobId;
+    const jobB = b.job!.jobId;
+
+    await activateJob(jobA);
+    const afterDeleteFetching = await deleteJob(jobA);
+    expect(afterDeleteFetching.jobs.map((j) => j.jobId)).toEqual([jobB]);
+    expect(afterDeleteFetching.activeJobId).toBeNull();
+
+    // Subsequent stale updates for deleted fetching job must be no-ops
+    expect(await markJobStage(jobA, "analyzing")).toEqual(afterDeleteFetching);
+    expect(await completeJob(jobA, makeResult(makeVideo("vidA")), 100)).toEqual(
+      afterDeleteFetching,
+    );
+    expect(await failJob(jobA, "late error", 100)).toEqual(afterDeleteFetching);
+
+    // Active analyzing job
+    await activateJob(jobB);
+    await markJobStage(jobB, "analyzing");
+    const afterDeleteAnalyzing = await deleteJob(jobB);
+    expect(afterDeleteAnalyzing).toEqual({ jobs: [], activeJobId: null });
+
+    // Subsequent stale updates for deleted analyzing job must be no-ops
+    expect(await markJobStage(jobB, "fetching")).toEqual({ jobs: [], activeJobId: null });
+    expect(await completeJob(jobB, makeResult(makeVideo("vidB")), 100)).toEqual({
+      jobs: [],
+      activeJobId: null,
+    });
+    expect(await failJob(jobB, "late error", 100)).toEqual({ jobs: [], activeJobId: null });
   });
 
   it("computes getNextQueuedJob and getPendingCount accurately", async () => {

@@ -580,7 +580,7 @@ describe("entrypoints/background.ts orchestration", () => {
     registerBackgroundListeners();
     await flushMicrotasks();
 
-    env.emitSyncChange({ useBuiltInAI: false, maxSavedSummaries: 1 });
+    env.emitSyncChange({ useBuiltInAI: false, maxSavedSummaries: 1, allowMultiExpand: false });
     await flushMicrotasks();
 
     const state = env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState;
@@ -607,6 +607,99 @@ describe("entrypoints/background.ts orchestration", () => {
     await env.sendRuntimeMessage({ type: "RESET_SESSION_QUEUE" });
     await flushMicrotasks();
     expect((env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState).jobs).toEqual([]);
+  });
+
+  it("handles DELETE_JOB for queued and active fetching/analyzing jobs, updates badge immediately, and ignores stale offscreen completions", async () => {
+    const env = createMockChrome();
+    const pendingResolvers = new Map<string, (msg: ExtensionMessage) => void>();
+
+    env.runOffscreenHandler = (msg) =>
+      new Promise((resolve) => {
+        pendingResolvers.set(msg.jobId, resolve);
+      });
+
+    const { registerBackgroundListeners } = await import("../background");
+    registerBackgroundListeners();
+    await flushMicrotasks();
+
+    await env.sendRuntimeMessage({ type: "ENQUEUE_VIDEO", video: makeVideo("v1") });
+    await env.sendRuntimeMessage({ type: "ENQUEUE_VIDEO", video: makeVideo("v2") });
+    await env.sendRuntimeMessage({ type: "ENQUEUE_VIDEO", video: makeVideo("v3") });
+    await flushMicrotasks();
+
+    const initialState = env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState;
+    const job1 = initialState.jobs.find((j) => j.video.videoId === "v1")!;
+    const job2 = initialState.jobs.find((j) => j.video.videoId === "v2")!;
+    const job3 = initialState.jobs.find((j) => j.video.videoId === "v3")!;
+    expect(initialState.activeJobId).toBe(job1.jobId);
+    expect(job1.stage).toBe("fetching");
+    expect(job2.stage).toBe("queued");
+    expect(job3.stage).toBe("queued");
+    expect(env.badgeTexts[env.badgeTexts.length - 1]).toBe("3");
+
+    // 1. Delete a queued job (v2) -> removed immediately, activeJobId preserved, badge decrements to "2"
+    await env.sendRuntimeMessage({ type: "DELETE_JOB", jobId: job2.jobId });
+    await flushMicrotasks();
+
+    const afterDeleteQueued = env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState;
+    expect(afterDeleteQueued.jobs.map((j) => j.jobId)).toEqual([job1.jobId, job3.jobId]);
+    expect(afterDeleteQueued.activeJobId).toBe(job1.jobId);
+    expect(env.badgeTexts[env.badgeTexts.length - 1]).toBe("2");
+
+    // 2. Move v1 to analyzing, then delete active analyzing job -> removed, activeJobId cleared, badge decrements to "1"
+    await env.sendRuntimeMessage({
+      type: "ANALYSIS_PROGRESS",
+      jobId: job1.jobId,
+      stage: "analyzing",
+    });
+    await flushMicrotasks();
+    expect(
+      (env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState).jobs.find(
+        (j) => j.jobId === job1.jobId,
+      )?.stage,
+    ).toBe("analyzing");
+
+    await env.sendRuntimeMessage({ type: "DELETE_JOB", jobId: job1.jobId });
+    await flushMicrotasks();
+
+    const afterDeleteAnalyzing = env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState;
+    expect(afterDeleteAnalyzing.jobs.map((j) => j.jobId)).toEqual([job3.jobId]);
+    expect(afterDeleteAnalyzing.activeJobId).toBeNull();
+    expect(env.badgeTexts[env.badgeTexts.length - 1]).toBe("1");
+
+    // Stale offscreen completion for deleted job1 must be ignored, and job3 should start running
+    pendingResolvers.get(job1.jobId)!({
+      type: "ANALYSIS_RESULT",
+      jobId: job1.jobId,
+      result: makeResult(makeVideo("v1")),
+    });
+    await flushMicrotasks(15);
+
+    const afterStaleJob1 = env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState;
+    expect(afterStaleJob1.jobs.map((j) => j.jobId)).toEqual([job3.jobId]);
+    expect(afterStaleJob1.activeJobId).toBe(job3.jobId);
+    expect(afterStaleJob1.jobs[0]?.stage).toBe("fetching");
+    expect(env.badgeTexts[env.badgeTexts.length - 1]).toBe("1");
+
+    // 3. Delete active fetching job (v3) -> removed, activeJobId cleared, badge clears to ""
+    await env.sendRuntimeMessage({ type: "DELETE_JOB", jobId: job3.jobId });
+    await flushMicrotasks();
+
+    const afterDeleteFetching = env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState;
+    expect(afterDeleteFetching).toEqual({ jobs: [], activeJobId: null });
+    expect(env.badgeTexts[env.badgeTexts.length - 1]).toBe("");
+
+    // Stale offscreen completion for deleted job3 must also be ignored
+    pendingResolvers.get(job3.jobId)!({
+      type: "ANALYSIS_RESULT",
+      jobId: job3.jobId,
+      result: makeResult(makeVideo("v3")),
+    });
+    await flushMicrotasks(15);
+
+    const finalState = env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState;
+    expect(finalState).toEqual({ jobs: [], activeJobId: null });
+    expect(env.badgeTexts[env.badgeTexts.length - 1]).toBe("");
   });
 
   it("prefetches transcript from an active YouTube tab and forwards prefetchedVideoData to offscreen analysis", async () => {

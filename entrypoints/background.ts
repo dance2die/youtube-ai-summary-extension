@@ -4,7 +4,7 @@ import {
   activateJob,
   clearSessionQueue,
   completeJob,
-  deleteTerminalJob,
+  deleteJob,
   enqueueJob,
   failJob,
   getNextQueuedJob,
@@ -361,7 +361,7 @@ export function registerBackgroundListeners(options?: BackgroundOptions): void {
 
     if (message.type === "DELETE_JOB") {
       void enqueueWrite(async () => {
-        const state = await deleteTerminalJob(message.jobId);
+        const state = await deleteJob(message.jobId);
         await syncBadge(state);
       });
       return;

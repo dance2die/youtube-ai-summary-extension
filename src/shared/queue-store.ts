@@ -219,15 +219,15 @@ export async function failJob(
   return persistSessionQueue(trimTerminalJobs(updated, maxSavedSummaries));
 }
 
-export async function deleteTerminalJob(jobId: string): Promise<SessionQueueState> {
+export async function deleteJob(jobId: string): Promise<SessionQueueState> {
   const state = await getSessionQueue();
   const target = state.jobs.find((job) => job.jobId === jobId);
-  if (!target || !isTerminalStage(target.stage)) {
+  if (!target) {
     return state;
   }
 
   const nextState: SessionQueueState = {
-    ...state,
+    activeJobId: state.activeJobId === jobId ? null : state.activeJobId,
     jobs: state.jobs.filter((job) => job.jobId !== jobId),
   };
 
