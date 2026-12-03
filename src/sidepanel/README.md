@@ -1,28 +1,30 @@
 # Side Panel
 
 ## Overview
-Provides the isolated React Master/Detail Side Panel UI (`SidePanelApp`) that subscribes read-only to `chrome.storage.session` (`ytAiSessionQueue`), renders live sequential queue stages alongside completed/failed summaries, and dispatches `DELETE_JOB` and `CLEAR_SESSION_QUEUE` messages to the background service worker.
+Provides the isolated single-view React Accordion Queue Side Panel UI (`SidePanelApp`) that subscribes read-only to `chrome.storage.session` (`ytAiSessionQueue`) and `chrome.storage.sync` (`ytAiExtensionSettings`), renders live sequential queue stages alongside expandable `ready` and `failed` summary cards, and dispatches `DELETE_JOB` and `CLEAR_SESSION_QUEUE` messages to the background service worker.
 
 ## Interface
 - `UseSessionQueueResult` / `useSessionQueue` (`[useSessionQueue.ts:useSessionQueue]`): React hook reading initial `SessionQueueState`, subscribing to `chrome.storage.session.onChanged`, and exposing `deleteJob(jobId)` and `clearAll()`.
+- `useExtensionSettings` (`[useExtensionSettings.ts:useExtensionSettings]`): React hook reading `ExtensionSettings` on mount and subscribing to `chrome.storage.sync.onChanged` for live updates (such as `allowMultiExpand`), falling back safely to `DEFAULT_SETTINGS` when `chrome.storage.sync` is absent.
 - `computeRelativeZoomPercent` / `useTabZoom` (`[useTabZoom.ts]`): Clamps `tabZoom / defaultZoomFactor` to `0.75..2.0` (returning a percentage string) and syncs `document.documentElement.style.fontSize` to the active tab's relative zoom via `chrome.tabs.getZoom`, `getZoomSettings`, `onZoomChange`, and `onActivated`.
-- `useActiveYouTubeTab` (`[useActiveYouTubeTab.ts:useActiveYouTubeTab]`): Tracks the active tab in the Side Panel's window (`chrome.tabs.query`, `onActivated`, `onUpdated`) to gate the Detail-view `"Add to queue"` button to `www.youtube.com` / `youtube.com` tabs.
-- `describeFallback` (`[fallback-copy.ts:describeFallback]`): Maps raw `FallbackInfo` reasons into categorized user-friendly headline/items and an optional `"Open Settings →"` link flag for `DetailView`.
-- Interactive stylesheet (`[sidepanel.css]`): Shared hover/focus/transition rules (`ytai-btn`, `ytai-link`, `ytai-floating-back`, etc.) for Side Panel controls.
-- `SidePanelApp` (`[SidePanelApp.tsx:SidePanelApp]`): Root container calling `useTabZoom()` and `useActiveYouTubeTab()`, managing Master/Detail stack navigation (`selectedJobId`), dispatching `ADD_TO_YOUTUBE_QUEUE` to the active YouTube tab, handling `Alt+ArrowLeft` while Detail view is open to return to Master view, rendering the sticky header (`AI Summaries`, `Clear`, `⚙️` opening Options), and automatically resetting to Master when the selected job disappears.
-- `MasterListProps` / `MasterList` / `isPendingStage` / `getStageLabel` / `getDisplayTitle` / `hasFallback` / `VerdictBadge` / `VideoThumbnail` (`[MasterList.tsx]`): Unified FIFO feed ordered by `enqueuedAt` ascending, plus shared stage/fallback helpers (`getDisplayTitle` returns `video.title.trim() || "YouTube video"` when title is unknown) and badge/thumbnail components showing live stage labels for queued/active jobs (no delete button) and thumbnails, verdicts (no bait score), compact fallback badges, failure errors, and delete (`×`) buttons for terminal jobs.
-- `DetailViewProps` / `DetailView` (`[DetailView.tsx:DetailView]`): Detail reader with a unified sticky header wrapper containing `<header>` (`← Back` + `⚙️`) and the clickable background-queue strip with an inline SVG hourglass icon (returns to Master; hidden when idle), `rem`-based typography, `getDisplayTitle`, non-clickable thumbnail with `onError` placeholder, tab-aware `"Add to queue"` button above the plain `"Open on YouTube ↗"` link, verdict badge, categorized per-video fallback banner (`describeFallback`) with optional `"Open Settings →"` button, summary text, read-only timeline, and a floating bottom-left `← Back` button (`detail-floating-back-button`) with `paddingBottom: 64` clearance on `<main>`.
+- `useActiveYouTubeTab` (`[useActiveYouTubeTab.ts:useActiveYouTubeTab]`): Tracks the active tab in the Side Panel's window (`chrome.tabs.query`, `onActivated`, `onUpdated`) to gate each expanded card's `"Add to queue"` button to `www.youtube.com` / `youtube.com` tabs.
+- `describeFallback` (`[fallback-copy.ts:describeFallback]`): Maps raw `FallbackInfo` reasons into categorized user-friendly headline/items and an optional `"Open Settings →"` link flag for `QueueCard`.
+- Shared presentation primitives (`[queue-primitives.tsx]`): `isPendingStage`, `getStageLabel`, `getDisplayTitle`, `hasFallback`, `VerdictBadge`, `FailedBadge`, `VideoThumbnail` (supporting fixed dimensions or responsive `aspectRatio: "16 / 9"`), and monochrome inline SVG icons (`ChevronIcon`, `TrashIcon`, `HourglassIcon`, `SettingsIcon`).
+- `PendingStatusStrip` (`[PendingStatusStrip.tsx:PendingStatusStrip]`): Sticky blue status bar rendered inside the shared sticky header wrapper whenever pending jobs exist; clicking scrolls the active pending card into view.
+- `QueueCard` (`[QueueCard.tsx:QueueCard]`): Renders non-expandable pending cards (with top-right trashcan SVG delete) and WAI-ARIA expandable `ready` / `failed` accordion cards with stretched-trigger clickability, per-card `"Add to queue"` async state, slim top bar (`Badge` + bordered `⌃` collapse), clean 16:9 thumbnail, full title + YouTube actions, Summary/Timeline or error callout, 2-column `[⌃ Collapse] | [🗑 Remove]` footer, and `Escape` key collapse.
+- `MasterList` (`[MasterList.tsx:MasterList]`): Renders the empty state or FIFO-ordered list of `QueueCard` items (ordered by `enqueuedAt` ascending).
+- `SidePanelApp` (`[SidePanelApp.tsx:SidePanelApp]`): Root controller calling `useTabZoom()`, `useActiveYouTubeTab()`, `useExtensionSettings()`, and `useSessionQueue()`; manages `expandedJobIds` (single-open default or live multi-open), stale ID pruning, single-open scroll-anchor compensation (`useLayoutEffect`), focus restoration on collapse/delete, and the shared sticky `<header>` + `<PendingStatusStrip />` wrapper.
+- Interactive stylesheet (`[sidepanel.css]`): CSS Grid accordion disclosure transitions (`180ms`), chevron rotation, stretched trigger overlay, hover/focus/danger button styles, pulsing dot animation, and `prefers-reduced-motion: reduce` overrides.
 
 ## Invariants
 - Single-writer boundary: `useSessionQueue` never writes directly to `chrome.storage.session`; all mutations go through `DELETE_JOB` and `CLEAR_SESSION_QUEUE` messages to `entrypoints/background.ts`.
-- Terminal-only deletion: Active/queued items never render a delete control.
-- Derived thumbnails: Thumbnails are derived at render time via `getThumbnailUrl(video.videoId)` with an `onError` placeholder fallback.
+- Any-stage deletion: Pending (`queued`, `fetching`, `analyzing`), `ready`, and `failed` cards all allow individual removal via `DELETE_JOB`.
+- Derived thumbnails & `rem` typography: Thumbnails are derived at render time via `getThumbnailUrl(video.videoId)` with an `onError` placeholder fallback; all inline `fontSize` declarations use `rem` units for `useTabZoom` parity.
 
 ## Side Effects
-- Subscribes to `chrome.storage.session.onChanged` and reads `ytAiSessionQueue` on mount (`[useSessionQueue.ts:useSessionQueue]`).
-- Subscribes to `chrome.tabs.onZoomChange` and `chrome.tabs.onActivated`, and mutates `document.documentElement.style.fontSize` (`[useTabZoom.ts:useTabZoom]`).
-- Registers a `document` `keydown` listener for `Alt+ArrowLeft` while Detail view is open (`[SidePanelApp.tsx:SidePanelApp]`).
-- Sends `DELETE_JOB` and `CLEAR_SESSION_QUEUE` messages via `chrome.runtime.sendMessage` (`[useSessionQueue.ts:useSessionQueue]`) and opens the Options page via `chrome.runtime.openOptionsPage()` (`[SidePanelApp.tsx:SidePanelApp]`).
+- Subscribes to `chrome.storage.session.onChanged` (`[useSessionQueue.ts:useSessionQueue]`) and `chrome.storage.sync.onChanged` (`[useExtensionSettings.ts:useExtensionSettings]`).
+- Subscribes to `chrome.tabs.onZoomChange`, `chrome.tabs.onActivated`, and `chrome.tabs.onUpdated`, and mutates `document.documentElement.style.fontSize` (`[useTabZoom.ts]`, `[useActiveYouTubeTab.ts]`).
+- Sends `DELETE_JOB` and `CLEAR_SESSION_QUEUE` messages via `chrome.runtime.sendMessage`, `ADD_TO_YOUTUBE_QUEUE` via `chrome.tabs.sendMessage`, and opens the Options page via `chrome.runtime.openOptionsPage()`.
 
 ## Verification
 - Run: `bun run test`
