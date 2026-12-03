@@ -250,6 +250,13 @@ export function QueueCard({
       data-testid={`job-item-${job.jobId}`}
       data-expanded={isExpanded ? "true" : "false"}
       className={isExpanded ? "ytai-card ytai-card--expanded" : "ytai-card ytai-card--ready"}
+      onKeyDown={(e) => {
+        if (isExpanded && e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          onCollapse(job.jobId);
+        }
+      }}
       style={{
         position: "relative",
         backgroundColor: "#1E1F22",

@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type {
   AddToYouTubeQueueResponse,
   ExtensionMessage,
@@ -25,6 +32,16 @@ export function SidePanelApp() {
   const [expandedJobIds, setExpandedJobIds] = useState<string[]>([]);
   const cardElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const triggerElementsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const pendingScrollAnchorRef = useRef<{
+    jobId: string;
+    previousTop: number;
+  } | null>(null);
+  const pendingFocusTriggerJobIdRef = useRef<string | null>(null);
+  const pendingFocusAfterDeleteRef = useRef<{
+    deletedJobId: string;
+    fallbackJobIds: string[];
+  } | null>(null);
 
   const registerCardRef = useCallback(
     (jobId: string, el: HTMLDivElement | null) => {
@@ -73,10 +90,20 @@ export function SidePanelApp() {
     (jobId: string) => {
       setExpandedJobIds((prev) => {
         if (prev.includes(jobId)) {
+          pendingFocusTriggerJobIdRef.current = jobId;
           return prev.filter((id) => id !== jobId);
         }
         if (settings.allowMultiExpand) {
           return [...prev, jobId];
+        }
+        if (prev.length > 0) {
+          const targetEl = cardElementsRef.current.get(jobId);
+          if (targetEl && typeof targetEl.getBoundingClientRect === "function") {
+            pendingScrollAnchorRef.current = {
+              jobId,
+              previousTop: targetEl.getBoundingClientRect().top,
+            };
+          }
         }
         return [jobId];
       });
@@ -85,8 +112,92 @@ export function SidePanelApp() {
   );
 
   const handleCollapse = useCallback((jobId: string) => {
+    pendingFocusTriggerJobIdRef.current = jobId;
     setExpandedJobIds((prev) => prev.filter((id) => id !== jobId));
   }, []);
+
+  const handleDeleteJob = useCallback(
+    (jobId: string) => {
+      const cardEl = cardElementsRef.current.get(jobId);
+      const activeEl =
+        typeof document !== "undefined" ? document.activeElement : null;
+      if (cardEl && activeEl && cardEl.contains(activeEl)) {
+        const ordered = [...queue.jobs].sort(
+          (a, b) => a.enqueuedAt - b.enqueuedAt,
+        );
+        const idx = ordered.findIndex((job) => job.jobId === jobId);
+        const fallbackJobIds: string[] = [];
+        if (idx >= 0) {
+          if (idx + 1 < ordered.length) {
+            fallbackJobIds.push(ordered[idx + 1]!.jobId);
+          }
+          if (idx - 1 >= 0) {
+            fallbackJobIds.push(ordered[idx - 1]!.jobId);
+          }
+        }
+        pendingFocusAfterDeleteRef.current = {
+          deletedJobId: jobId,
+          fallbackJobIds,
+        };
+      }
+      deleteJob(jobId);
+    },
+    [deleteJob, queue.jobs],
+  );
+
+  // Scroll-jump compensation in single-open mode & focus restoration on collapse.
+  useLayoutEffect(() => {
+    const anchor = pendingScrollAnchorRef.current;
+    if (anchor) {
+      pendingScrollAnchorRef.current = null;
+      const targetEl = cardElementsRef.current.get(anchor.jobId);
+      if (targetEl && typeof targetEl.getBoundingClientRect === "function") {
+        const newTop = targetEl.getBoundingClientRect().top;
+        const delta = newTop - anchor.previousTop;
+        if (delta !== 0 && typeof window.scrollBy === "function") {
+          window.scrollBy({ top: delta, behavior: "instant" });
+        } else if (
+          (newTop < 0 || newTop > window.innerHeight) &&
+          typeof targetEl.scrollIntoView === "function"
+        ) {
+          targetEl.scrollIntoView({ block: "nearest" });
+        }
+      }
+    }
+
+    const focusJobId = pendingFocusTriggerJobIdRef.current;
+    if (focusJobId) {
+      pendingFocusTriggerJobIdRef.current = null;
+      triggerElementsRef.current.get(focusJobId)?.focus();
+    }
+  }, [expandedJobIds]);
+
+  // Restore focus to next/previous card or header area when a focused card is deleted.
+  useLayoutEffect(() => {
+    const pending = pendingFocusAfterDeleteRef.current;
+    if (!pending) return;
+    const stillPresent = queue.jobs.some(
+      (job) => job.jobId === pending.deletedJobId,
+    );
+    if (stillPresent) return;
+
+    pendingFocusAfterDeleteRef.current = null;
+    for (const candidateId of pending.fallbackJobIds) {
+      const trigger = triggerElementsRef.current.get(candidateId);
+      if (trigger) {
+        trigger.focus();
+        return;
+      }
+      const cardBtn = cardElementsRef.current
+        .get(candidateId)
+        ?.querySelector("button");
+      if (cardBtn instanceof HTMLElement) {
+        cardBtn.focus();
+        return;
+      }
+    }
+    settingsButtonRef.current?.focus();
+  }, [queue.jobs]);
 
   const pendingJobs = useMemo(
     () =>
@@ -241,6 +352,7 @@ export function SidePanelApp() {
             </button>
 
             <button
+              ref={settingsButtonRef}
               type="button"
               className="ytai-icon-btn"
               data-testid="open-options-button"
@@ -272,7 +384,7 @@ export function SidePanelApp() {
         expandedJobIds={expandedJobIds}
         onToggleExpand={handleToggleExpand}
         onCollapse={handleCollapse}
-        onDeleteJob={deleteJob}
+        onDeleteJob={handleDeleteJob}
         onOpenOptions={handleOpenOptions}
         canAddToYouTubeQueue={isYouTubeTab && tabId !== null}
         onAddToYouTubeQueue={handleAddToYouTubeQueue}

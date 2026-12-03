@@ -1530,11 +1530,171 @@ describe("SidePanelApp", () => {
     }
   });
 
-  it("defines pulsing dot animation and reduced-motion rules in sidepanel.css", () => {
+  it("defines accordion disclosure transitions, pulsing dot animation, and reduced-motion rules in sidepanel.css", () => {
     const css = readFileSync(new URL("../sidepanel.css", import.meta.url), "utf8");
     expect(css).toContain(".ytai-pulse-dot");
     expect(css).toContain("@keyframes");
     expect(css).toContain("prefers-reduced-motion: reduce");
     expect(css).toContain(":focus-visible");
+    expect(css).toContain(".ytai-accordion-body");
+    expect(css).toContain("grid-template-rows: 0fr");
+    expect(css).toContain("grid-template-rows: 1fr");
+    expect(css).toContain(".ytai-accordion-body-inner");
+    expect(css).toContain("180ms");
+  });
+
+  it("compensates scroll position in single-open mode so collapsing a tall card above does not jump the clicked card", async () => {
+    const v1 = makeVideo("s1", "Tall Card Above");
+    const v2 = makeVideo("s2", "Target Card Below");
+    await renderSidePanel({
+      activeJobId: null,
+      jobs: [
+        makeJob({ jobId: "j1", video: v1, stage: "ready", enqueuedAt: 1000, result: makeResult(v1) }),
+        makeJob({ jobId: "j2", video: v2, stage: "ready", enqueuedAt: 2000, result: makeResult(v2) }),
+      ],
+    });
+
+    // Expand j1 first
+    await act(async () => {
+      getCardTrigger("j1")?.click();
+    });
+
+    const card2 = container?.querySelector("[data-testid='job-item-j2']") as HTMLElement | null;
+    expect(card2).not.toBeNull();
+
+    let callCount = 0;
+    const rectSpy = mock(() => {
+      callCount += 1;
+      // Before collapse: card2 was at top=420; after j1 collapses: card2 jumped up to top=120 (delta = -300)
+      const top = callCount === 1 ? 420 : 120;
+      return {
+        top,
+        bottom: top + 80,
+        left: 0,
+        right: 300,
+        width: 300,
+        height: 80,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      } as DOMRect;
+    });
+    card2!.getBoundingClientRect = rectSpy;
+
+    const originalScrollBy = window.scrollBy;
+    const scrollByMock = mock(() => {});
+    window.scrollBy = scrollByMock as unknown as typeof window.scrollBy;
+
+    try {
+      await act(async () => {
+        getCardTrigger("j2")?.click();
+      });
+
+      expect(scrollByMock).toHaveBeenCalledWith({
+        top: -300,
+        behavior: "instant",
+      });
+    } finally {
+      window.scrollBy = originalScrollBy;
+    }
+  });
+
+  it("enforces WAI-ARIA accordion semantics, collapses on Escape with focus restoration, and restores focus after collapse and delete", async () => {
+    const v1 = makeVideo("a1", "Aria Card One");
+    const v2 = makeVideo("a2", "Aria Card Two");
+    const job1 = makeJob({
+      jobId: "j1",
+      video: v1,
+      stage: "ready",
+      enqueuedAt: 1000,
+      result: makeResult(v1),
+    });
+    const job2 = makeJob({
+      jobId: "j2",
+      video: v2,
+      stage: "ready",
+      enqueuedAt: 2000,
+      result: makeResult(v2),
+    });
+
+    const { emitQueueChange } = await renderSidePanel({
+      activeJobId: null,
+      jobs: [job1, job2],
+    });
+
+    // Verify ARIA linkage & inert on collapsed body
+    const trigger1 = getCardTrigger("j1");
+    expect(trigger1).not.toBeNull();
+    const panelId1 = trigger1?.getAttribute("aria-controls");
+    expect(panelId1).toBeTruthy();
+    const panel1 = document.getElementById(panelId1!);
+    expect(panel1?.getAttribute("role")).toBe("region");
+    expect(panel1?.getAttribute("aria-labelledby")).toBe(trigger1?.id);
+    expect(panel1?.getAttribute("aria-hidden")).toBe("true");
+    expect(panel1?.hasAttribute("inert")).toBe(true);
+
+    // Expand j1 -> body is no longer inert or aria-hidden
+    await act(async () => {
+      trigger1?.click();
+    });
+    expect(panel1?.getAttribute("aria-hidden")).toBe("false");
+    expect(panel1?.hasAttribute("inert")).toBe(false);
+
+    // Focus inside expanded card and press Escape -> collapses j1 and restores focus to j1's trigger
+    const footerCollapse1 = container?.querySelector(
+      "[data-testid='footer-collapse-job-j1']",
+    ) as HTMLButtonElement | null;
+    expect(footerCollapse1).not.toBeNull();
+    footerCollapse1?.focus();
+
+    await act(async () => {
+      footerCollapse1?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(getCardTrigger("j1")?.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(getCardTrigger("j1"));
+
+    // Expand j1 again and click bottom footer Collapse -> restores focus to j1's trigger
+    await act(async () => {
+      getCardTrigger("j1")?.click();
+    });
+    const footerCollapseAgain = container?.querySelector(
+      "[data-testid='footer-collapse-job-j1']",
+    ) as HTMLButtonElement | null;
+    footerCollapseAgain?.focus();
+    await act(async () => {
+      footerCollapseAgain?.click();
+    });
+    expect(getCardTrigger("j1")?.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(getCardTrigger("j1"));
+
+    // Focus delete on j1 and remove j1 -> when queue updates, focus moves to next card (j2) trigger
+    const delete1 = container?.querySelector(
+      "[data-testid='delete-job-j1']",
+    ) as HTMLButtonElement | null;
+    delete1?.focus();
+    await act(async () => {
+      delete1?.click();
+    });
+    await act(async () => {
+      emitQueueChange({ activeJobId: null, jobs: [job2] });
+    });
+    expect(document.activeElement).toBe(getCardTrigger("j2"));
+
+    // Focus delete on last remaining card (j2) and remove -> focus moves to header Settings button
+    const delete2 = container?.querySelector(
+      "[data-testid='delete-job-j2']",
+    ) as HTMLButtonElement | null;
+    delete2?.focus();
+    await act(async () => {
+      delete2?.click();
+    });
+    await act(async () => {
+      emitQueueChange({ activeJobId: null, jobs: [] });
+    });
+    expect(document.activeElement).toBe(
+      container?.querySelector("[data-testid='open-options-button']") ?? null,
+    );
   });
 });
