@@ -1441,6 +1441,95 @@ describe("SidePanelApp", () => {
     expect(card?.textContent).toContain("Fetching captions…");
   });
 
+  it("renders failed cards with a compact Failed pill tooltip when collapsed and expands to show error reason, Add to queue, Open on YouTube, and footer controls", async () => {
+    const failedVideo = makeVideo("vfail1", "Failed Caption Video");
+    const failedJob = makeJob({
+      jobId: "failed-1",
+      video: failedVideo,
+      stage: "failed",
+      enqueuedAt: 1000,
+      completedAt: 1500,
+      error: "Transcript fetch timed out",
+    });
+
+    await renderSidePanel(
+      { activeJobId: null, jobs: [failedJob] },
+      {
+        activeTabId: 8,
+        urlByTab: { 8: "https://www.youtube.com/" },
+        sendMessage: async () => ({ ok: true }),
+      },
+    );
+
+    const card = container?.querySelector("[data-testid='job-item-failed-1']");
+    expect(card).not.toBeNull();
+
+    // Collapsed: compact Failed pill with error tooltip, no raw error body shown, chevron present
+    const failedBadge = card?.querySelector("[data-testid='failed-badge']");
+    expect(failedBadge?.textContent).toBe("Failed");
+    expect(failedBadge?.getAttribute("title")).toBe("Transcript fetch timed out");
+    expect(card?.querySelector("[data-testid='failure-message']")).toBeNull();
+    expect(card?.querySelector(".ytai-chevron")).not.toBeNull();
+    expect(getCardTrigger("failed-1")?.getAttribute("aria-expanded")).toBe("false");
+
+    // Expand failed card
+    await act(async () => {
+      getCardTrigger("failed-1")?.click();
+    });
+    expect(getCardTrigger("failed-1")?.getAttribute("aria-expanded")).toBe("true");
+
+    // Slim top bar: Failed pill + bordered collapse button, no top delete
+    const topBar = card?.querySelector("[data-testid='expanded-top-bar']");
+    expect(topBar?.querySelector("[data-testid='failed-badge']")).not.toBeNull();
+    expect(topBar?.querySelector("[data-testid='collapse-job-failed-1']")).not.toBeNull();
+    expect(topBar?.querySelector("[data-testid='delete-job-failed-1']")).toBeNull();
+
+    // Full-width 16:9 thumbnail
+    const thumb = card?.querySelector("img") as HTMLImageElement | null;
+    expect(thumb?.style.width).toBe("100%");
+    expect(thumb?.style.aspectRatio).toBe("16 / 9");
+
+    // Error callout displays job.error
+    const errEl = card?.querySelector("[data-testid='failure-message']");
+    expect(errEl?.textContent).toContain("Transcript fetch timed out");
+
+    // Open on YouTube link and Add to queue action work identically to ready cards
+    const ytLink = card?.querySelector("a") as HTMLAnchorElement | null;
+    expect(ytLink?.textContent).toBe("Open on YouTube ↗");
+    expect(ytLink?.getAttribute("href")).toBe("https://www.youtube.com/watch?v=vfail1");
+
+    const queueBtn = card?.querySelector(
+      "[data-testid='add-to-youtube-queue-button']",
+    ) as HTMLButtonElement | null;
+    expect(queueBtn).not.toBeNull();
+    expect(queueBtn?.disabled).toBe(false);
+
+    await act(async () => {
+      queueBtn?.click();
+    });
+    expect(tabSentMessages).toEqual([
+      {
+        tabId: 8,
+        message: { type: "ADD_TO_YOUTUBE_QUEUE", videoId: "vfail1" },
+        options: { frameId: 0 },
+      },
+    ]);
+    expect(queueBtn?.textContent).toBe("Added ✓");
+
+    // Footer has Collapse and Remove
+    const footer = card?.querySelector("[data-testid='expanded-footer']");
+    expect(footer?.querySelector("[data-testid='footer-collapse-job-failed-1']")).not.toBeNull();
+    expect(footer?.querySelector("[data-testid='delete-job-failed-1']")).not.toBeNull();
+
+    // All inline font sizes still use rem
+    const elementsWithFontSize = Array.from(
+      container?.querySelectorAll("*") ?? [],
+    ).filter((el): el is HTMLElement => (el as HTMLElement).style.fontSize !== "");
+    for (const el of elementsWithFontSize) {
+      expect(el.style.fontSize.endsWith("rem")).toBe(true);
+    }
+  });
+
   it("defines pulsing dot animation and reduced-motion rules in sidepanel.css", () => {
     const css = readFileSync(new URL("../sidepanel.css", import.meta.url), "utf8");
     expect(css).toContain(".ytai-pulse-dot");

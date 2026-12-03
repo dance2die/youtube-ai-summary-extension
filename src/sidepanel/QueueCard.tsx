@@ -204,88 +204,36 @@ export function QueueCard({
   const showFallbackBadge = isReady && hasFallback(result);
   const fallbackPresentation =
     showFallbackBadge && result ? describeFallback(result) : null;
-
-  if (!isReady) {
-    return (
-      <div
-        ref={cardRef}
-        data-testid={`job-item-${job.jobId}`}
-        style={{
-          backgroundColor: "#1E1F22",
-          border: "1px solid #444746",
-          borderRadius: 12,
-          padding: 10,
-          display: "flex",
-          gap: 10,
-          alignItems: "flex-start",
-        }}
-      >
-        <VideoThumbnail
-          videoId={job.video.videoId}
-          title={title}
-          width={96}
-          height={54}
-        />
-
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "flex-start",
-              justifyContent: "space-between",
-              gap: 6,
-            }}
-          >
-            <div
-              style={{
-                fontSize: "0.8125rem",
-                fontWeight: 600,
-                color: "#E3E3E3",
-                lineHeight: 1.35,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                display: "-webkit-box",
-                WebkitLineClamp: 2,
-                WebkitBoxOrient: "vertical",
-              }}
-            >
-              {title}
-            </div>
-
-            <button
-              type="button"
-              className="ytai-delete-btn"
-              data-testid={`delete-job-${job.jobId}`}
-              aria-label={`Delete ${title}`}
-              title="Delete"
-              onClick={() => onDelete(job.jobId)}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: "#C4C7C5",
-                cursor: "pointer",
-                padding: 4,
-                borderRadius: 6,
-                flexShrink: 0,
-                display: "inline-flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <TrashIcon size={14} />
-            </button>
-          </div>
-
-          <div style={{ marginTop: 6 }}>
-            <FailedBadge title={job.error || "Analysis failed"} />
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const failureMessage = job.error || "Analysis failed";
 
   const triggerId = `ytai-trigger-${job.jobId}`;
   const panelId = `ytai-panel-${job.jobId}`;
+
+  const renderStatusBadges = () =>
+    isReady && result ? (
+      <>
+        <VerdictBadge verdict={result.verdict} />
+        {showFallbackBadge && (
+          <span
+            data-testid="fallback-badge"
+            style={{
+              display: "inline-block",
+              padding: "2px 6px",
+              borderRadius: 999,
+              fontSize: "0.625rem",
+              fontWeight: 600,
+              backgroundColor: "#282A2E",
+              color: "#FDE293",
+              border: "1px solid #5C4B16",
+            }}
+          >
+            Fallback
+          </span>
+        )}
+      </>
+    ) : (
+      <FailedBadge title={failureMessage} />
+    );
 
   const isQueueButtonDisabled =
     !canAddToYouTubeQueue || queueActionState === "adding";
@@ -409,24 +357,7 @@ export function QueueCard({
                   gap: 6,
                 }}
               >
-                {result && <VerdictBadge verdict={result.verdict} />}
-                {showFallbackBadge && (
-                  <span
-                    data-testid="fallback-badge"
-                    style={{
-                      display: "inline-block",
-                      padding: "2px 6px",
-                      borderRadius: 999,
-                      fontSize: "0.625rem",
-                      fontWeight: 600,
-                      backgroundColor: "#282A2E",
-                      color: "#FDE293",
-                      border: "1px solid #5C4B16",
-                    }}
-                  >
-                    Fallback
-                  </span>
-                )}
+                {renderStatusBadges()}
               </div>
 
               <span style={{ color: "#C4C7C5", display: "inline-flex" }}>
@@ -454,24 +385,7 @@ export function QueueCard({
               gap: 6,
             }}
           >
-            {result && <VerdictBadge verdict={result.verdict} />}
-            {showFallbackBadge && (
-              <span
-                data-testid="fallback-badge"
-                style={{
-                  display: "inline-block",
-                  padding: "2px 6px",
-                  borderRadius: 999,
-                  fontSize: "0.625rem",
-                  fontWeight: 600,
-                  backgroundColor: "#282A2E",
-                  color: "#FDE293",
-                  border: "1px solid #5C4B16",
-                }}
-              >
-                Fallback
-              </span>
-            )}
+            {renderStatusBadges()}
           </div>
 
           <button
@@ -510,7 +424,7 @@ export function QueueCard({
         data-expanded={isExpanded ? "true" : "false"}
       >
         <div className="ytai-accordion-body-inner">
-          {isExpanded && result && (
+          {isExpanded && (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <VideoThumbnail
                 videoId={job.video.videoId}
@@ -620,112 +534,183 @@ export function QueueCard({
                 )}
               </div>
 
-              {fallbackPresentation && (
+              {isReady && result ? (
+                <>
+                  {fallbackPresentation && (
+                    <div
+                      data-testid="fallback-banner"
+                      style={{
+                        backgroundColor: "#2C240E",
+                        border: "1px solid #5C4B16",
+                        borderRadius: 10,
+                        padding: "10px 12px",
+                        fontSize: "0.75rem",
+                        lineHeight: 1.45,
+                        color: "#FDE293",
+                      }}
+                    >
+                      <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                        {fallbackPresentation.headline}
+                      </div>
+                      {fallbackPresentation.items.length > 0 ? (
+                        <ul
+                          style={{
+                            margin: 0,
+                            paddingLeft: 16,
+                            display: "flex",
+                            flexDirection: "column",
+                            gap: 4,
+                          }}
+                        >
+                          {fallbackPresentation.items.map((item, index) => (
+                            <li key={`${item.rawReason}-${index}`}>
+                              <strong style={{ color: "#FEF0C7" }}>
+                                {item.category}:
+                              </strong>{" "}
+                              {item.message}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <div>
+                          Local extractive highlights were used instead of
+                          generated AI prose.
+                        </div>
+                      )}
+                      {fallbackPresentation.showSettingsLink && (
+                        <div style={{ marginTop: 8 }}>
+                          <button
+                            type="button"
+                            className="ytai-link"
+                            data-testid="fallback-open-settings"
+                            onClick={onOpenOptions}
+                            style={{
+                              background: "transparent",
+                              border: "none",
+                              padding: 0,
+                              color: "#FEF0C7",
+                              fontSize: "0.75rem",
+                              fontWeight: 600,
+                              cursor: "pointer",
+                              textDecoration: "underline",
+                            }}
+                          >
+                            Open Settings →
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <section
+                    style={{
+                      backgroundColor: "#131314",
+                      border: "1px solid #444746",
+                      borderRadius: 10,
+                      padding: 12,
+                    }}
+                  >
+                    <div
+                      style={{
+                        fontSize: "0.6875rem",
+                        fontWeight: 600,
+                        textTransform: "uppercase",
+                        letterSpacing: "0.04em",
+                        color: "#A8C7FA",
+                        marginBottom: 6,
+                      }}
+                    >
+                      Summary
+                    </div>
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: "0.8125rem",
+                        lineHeight: 1.55,
+                        color: "#E3E3E3",
+                        whiteSpace: "pre-wrap",
+                      }}
+                    >
+                      {result.directAnswer}
+                    </p>
+                  </section>
+
+                  {result.keyMoments.length > 0 && (
+                    <section
+                      style={{
+                        backgroundColor: "#131314",
+                        border: "1px solid #444746",
+                        borderRadius: 10,
+                        padding: 12,
+                      }}
+                    >
+                      <div
+                        style={{
+                          fontSize: "0.6875rem",
+                          fontWeight: 600,
+                          textTransform: "uppercase",
+                          letterSpacing: "0.04em",
+                          color: "#A8C7FA",
+                          marginBottom: 8,
+                        }}
+                      >
+                        Timeline
+                      </div>
+                      <ul
+                        data-testid="key-moments-list"
+                        style={{
+                          listStyle: "none",
+                          margin: 0,
+                          padding: 0,
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 8,
+                        }}
+                      >
+                        {result.keyMoments.map((moment, idx) => (
+                          <li
+                            key={`${moment.seconds}-${idx}`}
+                            style={{
+                              display: "flex",
+                              alignItems: "flex-start",
+                              gap: 8,
+                              fontSize: "0.75rem",
+                              lineHeight: 1.45,
+                              color: "#E3E3E3",
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontFamily:
+                                  "ui-monospace, SFMono-Regular, Menlo, monospace",
+                                fontSize: "0.6875rem",
+                                color: "#A8C7FA",
+                                backgroundColor: "#282A2E",
+                                padding: "1px 6px",
+                                borderRadius: 6,
+                                flexShrink: 0,
+                              }}
+                            >
+                              {moment.timeLabel}
+                            </span>
+                            <span>{moment.text}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+                </>
+              ) : (
                 <div
-                  data-testid="fallback-banner"
+                  data-testid="failure-message"
                   style={{
-                    backgroundColor: "#2C240E",
-                    border: "1px solid #5C4B16",
+                    backgroundColor: "#2C1515",
+                    border: "1px solid #6E2C2A",
                     borderRadius: 10,
                     padding: "10px 12px",
                     fontSize: "0.75rem",
                     lineHeight: 1.45,
-                    color: "#FDE293",
-                  }}
-                >
-                  <div style={{ fontWeight: 600, marginBottom: 4 }}>
-                    {fallbackPresentation.headline}
-                  </div>
-                  {fallbackPresentation.items.length > 0 ? (
-                    <ul
-                      style={{
-                        margin: 0,
-                        paddingLeft: 16,
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: 4,
-                      }}
-                    >
-                      {fallbackPresentation.items.map((item, index) => (
-                        <li key={`${item.rawReason}-${index}`}>
-                          <strong style={{ color: "#FEF0C7" }}>
-                            {item.category}:
-                          </strong>{" "}
-                          {item.message}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <div>
-                      Local extractive highlights were used instead of generated
-                      AI prose.
-                    </div>
-                  )}
-                  {fallbackPresentation.showSettingsLink && (
-                    <div style={{ marginTop: 8 }}>
-                      <button
-                        type="button"
-                        className="ytai-link"
-                        data-testid="fallback-open-settings"
-                        onClick={onOpenOptions}
-                        style={{
-                          background: "transparent",
-                          border: "none",
-                          padding: 0,
-                          color: "#FEF0C7",
-                          fontSize: "0.75rem",
-                          fontWeight: 600,
-                          cursor: "pointer",
-                          textDecoration: "underline",
-                        }}
-                      >
-                        Open Settings →
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <section
-                style={{
-                  backgroundColor: "#131314",
-                  border: "1px solid #444746",
-                  borderRadius: 10,
-                  padding: 12,
-                }}
-              >
-                <div
-                  style={{
-                    fontSize: "0.6875rem",
-                    fontWeight: 600,
-                    textTransform: "uppercase",
-                    letterSpacing: "0.04em",
-                    color: "#A8C7FA",
-                    marginBottom: 6,
-                  }}
-                >
-                  Summary
-                </div>
-                <p
-                  style={{
-                    margin: 0,
-                    fontSize: "0.8125rem",
-                    lineHeight: 1.55,
-                    color: "#E3E3E3",
-                    whiteSpace: "pre-wrap",
-                  }}
-                >
-                  {result.directAnswer}
-                </p>
-              </section>
-
-              {result.keyMoments.length > 0 && (
-                <section
-                  style={{
-                    backgroundColor: "#131314",
-                    border: "1px solid #444746",
-                    borderRadius: 10,
-                    padding: 12,
+                    color: "#F2B8B5",
                   }}
                 >
                   <div
@@ -734,54 +719,14 @@ export function QueueCard({
                       fontWeight: 600,
                       textTransform: "uppercase",
                       letterSpacing: "0.04em",
-                      color: "#A8C7FA",
-                      marginBottom: 8,
+                      color: "#F2B8B5",
+                      marginBottom: 4,
                     }}
                   >
-                    Timeline
+                    Analysis failed
                   </div>
-                  <ul
-                    data-testid="key-moments-list"
-                    style={{
-                      listStyle: "none",
-                      margin: 0,
-                      padding: 0,
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 8,
-                    }}
-                  >
-                    {result.keyMoments.map((moment, idx) => (
-                      <li
-                        key={`${moment.seconds}-${idx}`}
-                        style={{
-                          display: "flex",
-                          alignItems: "flex-start",
-                          gap: 8,
-                          fontSize: "0.75rem",
-                          lineHeight: 1.45,
-                          color: "#E3E3E3",
-                        }}
-                      >
-                        <span
-                          style={{
-                            fontFamily:
-                              "ui-monospace, SFMono-Regular, Menlo, monospace",
-                            fontSize: "0.6875rem",
-                            color: "#A8C7FA",
-                            backgroundColor: "#282A2E",
-                            padding: "1px 6px",
-                            borderRadius: 6,
-                            flexShrink: 0,
-                          }}
-                        >
-                          {moment.timeLabel}
-                        </span>
-                        <span>{moment.text}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
+                  <div>{failureMessage}</div>
+                </div>
               )}
 
               <div

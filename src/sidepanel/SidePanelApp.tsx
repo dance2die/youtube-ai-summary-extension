@@ -14,7 +14,7 @@ import { useSessionQueue } from "./useSessionQueue";
 import { useTabZoom } from "./useTabZoom";
 
 function isExpandableJob(job: QueueJob): boolean {
-  return job.stage === "ready" && Boolean(job.result);
+  return (job.stage === "ready" && Boolean(job.result)) || job.stage === "failed";
 }
 
 export function SidePanelApp() {
