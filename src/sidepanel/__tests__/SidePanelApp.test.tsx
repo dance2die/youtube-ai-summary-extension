@@ -1711,4 +1711,50 @@ describe("SidePanelApp", () => {
       container?.querySelector("[data-testid='open-options-button']") ?? null,
     );
   });
+
+  it("keeps accordion body mounted during collapse transition so CSS Grid animates smoothly, then unmounts on transitionend", async () => {
+    const v1 = makeVideo("tr1", "Smooth Collapse Video");
+    await renderSidePanel({
+      activeJobId: null,
+      jobs: [
+        makeJob({
+          jobId: "j1",
+          video: v1,
+          stage: "ready",
+          enqueuedAt: 1000,
+          result: makeResult(v1),
+        }),
+      ],
+    });
+
+    const trigger = getCardTrigger("j1");
+    const panelId = trigger?.getAttribute("aria-controls");
+    const panel = panelId ? document.getElementById(panelId) : null;
+    expect(panel).not.toBeNull();
+    // Initially collapsed: body is not mounted
+    expect(panel?.querySelector("[data-testid='expanded-footer']")).toBeNull();
+
+    // Expand -> body is mounted
+    await act(async () => {
+      trigger?.click();
+    });
+    expect(panel?.getAttribute("data-expanded")).toBe("true");
+    expect(panel?.querySelector("[data-testid='expanded-footer']")).not.toBeNull();
+
+    // Collapse -> body stays mounted while data-expanded="false" and inert so grid-template-rows animates 1fr -> 0fr
+    await act(async () => {
+      getCardTrigger("j1")?.click();
+    });
+    expect(panel?.getAttribute("data-expanded")).toBe("false");
+    expect(panel?.hasAttribute("inert")).toBe(true);
+    expect(panel?.querySelector("[data-testid='expanded-footer']")).not.toBeNull();
+
+    // After grid-template-rows transitionend fires -> body unmounts cleanly
+    await act(async () => {
+      const event = new Event("transitionend", { bubbles: true });
+      Object.defineProperty(event, "propertyName", { value: "grid-template-rows" });
+      panel?.dispatchEvent(event);
+    });
+    expect(panel?.querySelector("[data-testid='expanded-footer']")).toBeNull();
+  });
 });

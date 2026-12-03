@@ -43,9 +43,47 @@ export function QueueCard({
   const [queueActionState, setQueueActionState] =
     useState<QueueActionState>("idle");
   const [queueActionError, setQueueActionError] = useState<string | null>(null);
+  const [isBodyMounted, setIsBodyMounted] = useState(isExpanded);
   const mountedRef = useRef(true);
   const actionSeqRef = useRef(0);
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const collapseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  if (isExpanded && !isBodyMounted) {
+    setIsBodyMounted(true);
+  }
+
+  const clearCollapseTimer = () => {
+    if (collapseTimerRef.current !== null) {
+      clearTimeout(collapseTimerRef.current);
+      collapseTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    clearCollapseTimer();
+    if (isExpanded) {
+      setIsBodyMounted(true);
+      return;
+    }
+    if (!isBodyMounted) return;
+
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (prefersReducedMotion) {
+      setIsBodyMounted(false);
+      return;
+    }
+
+    collapseTimerRef.current = setTimeout(() => {
+      collapseTimerRef.current = null;
+      setIsBodyMounted(false);
+    }, 220);
+
+    return clearCollapseTimer;
+  }, [isExpanded, isBodyMounted]);
 
   const clearResetTimer = () => {
     if (resetTimerRef.current !== null) {
@@ -440,9 +478,19 @@ export function QueueCard({
         inert={!isExpanded}
         className="ytai-accordion-body"
         data-expanded={isExpanded ? "true" : "false"}
+        onTransitionEnd={(e) => {
+          if (
+            !isExpanded &&
+            e.target === e.currentTarget &&
+            e.propertyName === "grid-template-rows"
+          ) {
+            clearCollapseTimer();
+            setIsBodyMounted(false);
+          }
+        }}
       >
         <div className="ytai-accordion-body-inner">
-          {isExpanded && (
+          {isBodyMounted && (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <VideoThumbnail
                 videoId={job.video.videoId}
