@@ -49,7 +49,6 @@ export default defineConfig({
     name: "Local AI Summaries for YouTube",
     description:
       "Queue YouTube videos for on-device AI summaries, key moments, and verdicts in a Chrome/Edge Side Panel",
-    version: "1.0.0",
     icons: {
       16: "icon/16.png",
       32: "icon/32.png",

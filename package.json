@@ -1,6 +1,6 @@
 {
   "name": "youtube-ai-extension",
-  "version": "1.1.0",
+  "version": "1.2.1",
   "private": true,
   "type": "module",
   "description": "On-device YouTube AI summaries in a Chrome/Edge Side Panel with a sequential analysis queue via Desert Ant, open-jev, and optional Browser Built-in AI",
