@@ -2,10 +2,41 @@ import { useEffect, useState } from "react";
 import type {
   AnalysisResult,
   JobStage,
+  QueueJob,
   VerdictType,
   VideoMetadata,
 } from "../shared/types";
 import { getThumbnailUrl } from "../shared/youtube-url";
+
+export function sortQueueJobs(jobs: QueueJob[]): QueueJob[] {
+  return [...jobs].sort(
+    (a, b) => a.enqueuedAt - b.enqueuedAt || a.jobId.localeCompare(b.jobId),
+  );
+}
+
+export function isReadyJob(job: QueueJob): boolean {
+  return job.stage === "ready" && Boolean(job.result);
+}
+
+export function getAutoExpandCandidates(
+  jobs: QueueJob[],
+  deletedJobId: string,
+): string[] {
+  const ordered = sortQueueJobs(jobs);
+  const idx = ordered.findIndex((job) => job.jobId === deletedJobId);
+  if (idx === -1) return [];
+
+  const candidates: string[] = [];
+  for (let i = idx + 1; i < ordered.length; i += 1) {
+    const job = ordered[i];
+    if (job) candidates.push(job.jobId);
+  }
+  for (let i = idx - 1; i >= 0; i -= 1) {
+    const job = ordered[i];
+    if (job) candidates.push(job.jobId);
+  }
+  return candidates;
+}
 
 export function isPendingStage(stage: JobStage): boolean {
   return stage === "queued" || stage === "fetching" || stage === "analyzing";

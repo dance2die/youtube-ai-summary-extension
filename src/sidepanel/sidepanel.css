@@ -171,10 +171,15 @@
     color 140ms ease;
 }
 
-.ytai-remove-btn:hover {
+.ytai-remove-btn:hover:not(:disabled) {
   background-color: #532423 !important;
   border-color: #933c39 !important;
   color: #ffdada !important;
+}
+
+.ytai-remove-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed !important;
 }
 
 .ytai-remove-btn:focus-visible {

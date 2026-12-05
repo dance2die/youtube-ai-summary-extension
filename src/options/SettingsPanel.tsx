@@ -74,6 +74,9 @@ export function SettingsPanel() {
   const [allowMultiExpand, setAllowMultiExpand] = useState(
     DEFAULT_SETTINGS.allowMultiExpand,
   );
+  const [autoExpandNextOnDelete, setAutoExpandNextOnDelete] = useState(
+    DEFAULT_SETTINGS.autoExpandNextOnDelete,
+  );
   const [aiStatus, setAiStatus] = useState<BuiltInAIStatus | "checking">("checking");
   const [activeBrowser, setActiveBrowser] = useState<BrowserTab>(detectDefaultBrowserTab);
   const [copiedFlag, setCopiedFlag] = useState<string | null>(null);
@@ -90,6 +93,7 @@ export function SettingsPanel() {
       setUseBuiltInAI(s.useBuiltInAI);
       setMaxSavedSummaries(s.maxSavedSummaries);
       setAllowMultiExpand(s.allowMultiExpand);
+      setAutoExpandNextOnDelete(s.autoExpandNextOnDelete);
     });
     void checkBuiltInAIAvailability().then(setAiStatus);
   }, []);
@@ -108,6 +112,12 @@ export function SettingsPanel() {
   async function handleMultiExpandToggle(checked: boolean) {
     setAllowMultiExpand(checked);
     await saveSettings({ allowMultiExpand: checked });
+    flashSavedToast();
+  }
+
+  async function handleAutoExpandNextToggle(checked: boolean) {
+    setAutoExpandNextOnDelete(checked);
+    await saveSettings({ autoExpandNextOnDelete: checked });
     flashSavedToast();
   }
 
@@ -326,6 +336,49 @@ export function SettingsPanel() {
             <div style={{ fontSize: 12, color: "#C4C7C5", marginTop: 4 }}>
               Keep multiple cards open in the Side Panel instead of collapsing the previous one.
             </div>
+          </div>
+        </label>
+
+        <label
+          data-testid="auto-expand-next-card"
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 10,
+            marginTop: 12,
+            padding: 12,
+            backgroundColor: "#282A2E",
+            borderRadius: 12,
+            cursor: "pointer",
+            opacity: allowMultiExpand ? 0.72 : 1,
+          }}
+        >
+          <input
+            type="checkbox"
+            data-testid="auto-expand-next-checkbox"
+            checked={autoExpandNextOnDelete}
+            aria-describedby={
+              allowMultiExpand ? "auto-expand-next-paused-note" : undefined
+            }
+            onChange={(e) => void handleAutoExpandNextToggle(e.target.checked)}
+            style={{ marginTop: 3, accentColor: "#A8C7FA", width: 16, height: 16 }}
+          />
+          <div>
+            <div style={{ fontSize: 14, fontWeight: 600 }}>
+              Auto-expand next summary after removing
+            </div>
+            <div style={{ fontSize: 12, color: "#C4C7C5", marginTop: 4 }}>
+              Automatically open the next ready summary after removing an expanded card. Skipped when 'Allow expanding multiple summaries at once' is enabled.
+            </div>
+            {allowMultiExpand && (
+              <div
+                id="auto-expand-next-paused-note"
+                data-testid="auto-expand-next-paused-note"
+                style={{ fontSize: 12, color: "#FDE293", marginTop: 6 }}
+              >
+                Paused while multiple expanded summaries are enabled
+              </div>
+            )}
           </div>
         </label>
 

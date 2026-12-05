@@ -7,6 +7,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   useBuiltInAI: false,
   maxSavedSummaries: 100,
   allowMultiExpand: false,
+  autoExpandNextOnDelete: true,
 };
 
 export const SETTINGS_STORAGE_KEY = "ytAiExtensionSettings";
@@ -22,43 +23,48 @@ export function clampMaxSavedSummaries(value: unknown): number {
   );
 }
 
+export function normalizeSettings(
+  raw: unknown,
+  fallback: ExtensionSettings = DEFAULT_SETTINGS,
+): ExtensionSettings {
+  if (!raw || typeof raw !== "object") {
+    return { ...fallback };
+  }
+  const saved = raw as Partial<ExtensionSettings>;
+  return {
+    useBuiltInAI:
+      typeof saved.useBuiltInAI === "boolean"
+        ? saved.useBuiltInAI
+        : fallback.useBuiltInAI,
+    maxSavedSummaries:
+      typeof saved.maxSavedSummaries === "number" &&
+      Number.isFinite(saved.maxSavedSummaries)
+        ? clampMaxSavedSummaries(saved.maxSavedSummaries)
+        : fallback.maxSavedSummaries,
+    allowMultiExpand:
+      typeof saved.allowMultiExpand === "boolean"
+        ? saved.allowMultiExpand
+        : fallback.allowMultiExpand,
+    autoExpandNextOnDelete:
+      typeof saved.autoExpandNextOnDelete === "boolean"
+        ? saved.autoExpandNextOnDelete
+        : fallback.autoExpandNextOnDelete,
+  };
+}
+
 export async function getSettings(): Promise<ExtensionSettings> {
   if (typeof chrome === "undefined" || !chrome.storage?.sync) {
     return { ...DEFAULT_SETTINGS };
   }
   const data = await chrome.storage.sync.get(SETTINGS_STORAGE_KEY);
-  const saved = data[SETTINGS_STORAGE_KEY] as Partial<ExtensionSettings> | undefined;
-  return {
-    useBuiltInAI:
-      typeof saved?.useBuiltInAI === "boolean"
-        ? saved.useBuiltInAI
-        : DEFAULT_SETTINGS.useBuiltInAI,
-    maxSavedSummaries: clampMaxSavedSummaries(saved?.maxSavedSummaries),
-    allowMultiExpand:
-      typeof saved?.allowMultiExpand === "boolean"
-        ? saved.allowMultiExpand
-        : DEFAULT_SETTINGS.allowMultiExpand,
-  };
+  return normalizeSettings(data[SETTINGS_STORAGE_KEY]);
 }
 
 export async function saveSettings(
   partial: Partial<ExtensionSettings>,
 ): Promise<ExtensionSettings> {
   const current = await getSettings();
-  const next: ExtensionSettings = {
-    useBuiltInAI:
-      typeof partial.useBuiltInAI === "boolean"
-        ? partial.useBuiltInAI
-        : current.useBuiltInAI,
-    maxSavedSummaries:
-      partial.maxSavedSummaries !== undefined
-        ? clampMaxSavedSummaries(partial.maxSavedSummaries)
-        : current.maxSavedSummaries,
-    allowMultiExpand:
-      typeof partial.allowMultiExpand === "boolean"
-        ? partial.allowMultiExpand
-        : current.allowMultiExpand,
-  };
+  const next = normalizeSettings(partial, current);
   if (typeof chrome !== "undefined" && chrome.storage?.sync) {
     await chrome.storage.sync.set({ [SETTINGS_STORAGE_KEY]: next });
   }

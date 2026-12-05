@@ -8,12 +8,14 @@ import {
   getStageLabel,
   hasFallback,
   isPendingStage,
+  isReadyJob,
   TrashIcon,
   VerdictBadge,
   VideoThumbnail,
 } from "./queue-primitives";
 
 type QueueActionState = "idle" | "adding" | "added" | "error";
+type QueueErrorSource = "top" | "footer" | null;
 
 export interface QueueCardProps {
   job: QueueJob;
@@ -43,6 +45,8 @@ export function QueueCard({
   const [queueActionState, setQueueActionState] =
     useState<QueueActionState>("idle");
   const [queueActionError, setQueueActionError] = useState<string | null>(null);
+  const [queueErrorSource, setQueueErrorSource] =
+    useState<QueueErrorSource>(null);
   const [isBodyMounted, setIsBodyMounted] = useState(isExpanded);
   const mountedRef = useRef(true);
   const actionSeqRef = useRef(0);
@@ -106,14 +110,22 @@ export function QueueCard({
     clearResetTimer();
     setQueueActionState("idle");
     setQueueActionError(null);
+    setQueueErrorSource(null);
   }, [job.jobId]);
 
-  const handleAddToQueue = async () => {
+  useEffect(() => {
+    if (!isExpanded) {
+      setQueueErrorSource(null);
+    }
+  }, [isExpanded]);
+
+  const handleAddToQueue = async (source: "top" | "footer") => {
     if (!canAddToYouTubeQueue || queueActionState === "adding") return;
     clearResetTimer();
     const seq = ++actionSeqRef.current;
     setQueueActionState("adding");
     setQueueActionError(null);
+    setQueueErrorSource(null);
 
     try {
       const response = await onAddToYouTubeQueue(job.video.videoId);
@@ -121,21 +133,25 @@ export function QueueCard({
 
       if (response.ok) {
         setQueueActionState("added");
+        setQueueErrorSource(null);
         resetTimerRef.current = setTimeout(() => {
           resetTimerRef.current = null;
           if (!mountedRef.current || seq !== actionSeqRef.current) return;
           setQueueActionState("idle");
+          setQueueErrorSource(null);
         }, 2000);
       } else {
         setQueueActionState("error");
         setQueueActionError(
           response.error || "Could not add video to YouTube queue.",
         );
+        setQueueErrorSource(source);
       }
     } catch {
       if (!mountedRef.current || seq !== actionSeqRef.current) return;
       setQueueActionState("error");
       setQueueActionError("Could not add video to YouTube queue.");
+      setQueueErrorSource(source);
     }
   };
 
@@ -237,7 +253,7 @@ export function QueueCard({
     );
   }
 
-  const isReady = job.stage === "ready" && Boolean(job.result);
+  const isReady = isReadyJob(job);
   const result = job.result;
   const showFallbackBadge = isReady && hasFallback(result);
   const fallbackPresentation =
@@ -281,6 +297,12 @@ export function QueueCard({
       : queueActionState === "added"
         ? "Added ✓"
         : "Add to queue";
+  const footerQueueButtonLabel =
+    queueActionState === "adding"
+      ? "Adding…"
+      : queueActionState === "added"
+        ? "Added ✓"
+        : "Queue";
 
   return (
     <div
@@ -543,7 +565,7 @@ export function QueueCard({
                           : "Switch to a YouTube tab to add to queue"
                       }
                       onClick={() => {
-                        void handleAddToQueue();
+                        void handleAddToQueue("top");
                       }}
                       style={{
                         background:
@@ -584,7 +606,9 @@ export function QueueCard({
                   </div>
                 </div>
 
-                {queueActionState === "error" && queueActionError && (
+                {queueActionState === "error" &&
+                  queueActionError &&
+                  queueErrorSource === "top" && (
                   <div
                     role="alert"
                     data-testid="add-to-queue-error"
@@ -799,7 +823,7 @@ export function QueueCard({
                 data-testid="expanded-footer"
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
+                  gridTemplateColumns: "1fr 1fr auto",
                   gap: 8,
                   paddingTop: 2,
                 }}
@@ -817,6 +841,8 @@ export function QueueCard({
                     padding: "7px 10px",
                     fontSize: "0.75rem",
                     fontWeight: 600,
+                    whiteSpace: "nowrap",
+                    minWidth: 0,
                     cursor: "pointer",
                     display: "inline-flex",
                     alignItems: "center",
@@ -830,29 +856,87 @@ export function QueueCard({
 
                 <button
                   type="button"
+                  className="ytai-btn"
+                  data-testid="footer-add-to-youtube-queue-button"
+                  disabled={isQueueButtonDisabled}
+                  aria-busy={queueActionState === "adding"}
+                  title={
+                    canAddToYouTubeQueue
+                      ? "Add to YouTube watch queue"
+                      : "Switch to a YouTube tab to add to queue"
+                  }
+                  onClick={() => {
+                    void handleAddToQueue("footer");
+                  }}
+                  style={{
+                    background:
+                      queueActionState === "added" ? "#1B3B2B" : "#282A2E",
+                    color:
+                      queueActionState === "added" ? "#6DD58C" : "#E3E3E3",
+                    border:
+                      queueActionState === "added"
+                        ? "1px solid #3C7A57"
+                        : "1px solid #444746",
+                    borderRadius: 8,
+                    padding: "7px 10px",
+                    fontSize: "0.75rem",
+                    fontWeight: 600,
+                    whiteSpace: "nowrap",
+                    minWidth: 0,
+                    opacity: isQueueButtonDisabled ? 0.5 : 1,
+                    cursor: isQueueButtonDisabled ? "not-allowed" : "pointer",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  {footerQueueButtonLabel}
+                </button>
+
+                <button
+                  type="button"
                   className="ytai-remove-btn"
                   data-testid={`delete-job-${job.jobId}`}
                   aria-label={`Remove ${title}`}
+                  title="Remove"
+                  disabled={queueActionState === "adding"}
                   onClick={() => onDelete(job.jobId)}
                   style={{
                     background: "#3D1B1A",
                     color: "#F2B8B5",
                     border: "1px solid #6E2C2A",
                     borderRadius: 8,
-                    padding: "7px 10px",
+                    padding: "7px 9px",
+                    minWidth: 34,
+                    minHeight: 34,
                     fontSize: "0.75rem",
                     fontWeight: 600,
-                    cursor: "pointer",
+                    cursor:
+                      queueActionState === "adding" ? "not-allowed" : "pointer",
                     display: "inline-flex",
                     alignItems: "center",
                     justifyContent: "center",
-                    gap: 6,
                   }}
                 >
                   <TrashIcon size={14} />
-                  <span>Remove</span>
                 </button>
               </div>
+
+              {queueActionState === "error" &&
+                queueActionError &&
+                queueErrorSource === "footer" && (
+                  <div
+                    role="alert"
+                    data-testid="add-to-queue-error"
+                    style={{
+                      fontSize: "0.75rem",
+                      color: "#F28B82",
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {queueActionError}
+                  </div>
+                )}
             </div>
           )}
         </div>

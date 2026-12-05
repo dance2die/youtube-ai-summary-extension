@@ -580,7 +580,7 @@ describe("entrypoints/background.ts orchestration", () => {
     registerBackgroundListeners();
     await flushMicrotasks();
 
-    env.emitSyncChange({ useBuiltInAI: false, maxSavedSummaries: 1, allowMultiExpand: false });
+    env.emitSyncChange({ useBuiltInAI: false, maxSavedSummaries: 1, allowMultiExpand: false, autoExpandNextOnDelete: true });
     await flushMicrotasks();
 
     const state = env.sessionStore[SESSION_QUEUE_STORAGE_KEY] as SessionQueueState;

@@ -13,7 +13,13 @@ import type {
 } from "../shared/types";
 import { MasterList } from "./MasterList";
 import { PendingStatusStrip } from "./PendingStatusStrip";
-import { isPendingStage, SettingsIcon } from "./queue-primitives";
+import {
+  getAutoExpandCandidates,
+  isPendingStage,
+  isReadyJob,
+  SettingsIcon,
+  sortQueueJobs,
+} from "./queue-primitives";
 import "./sidepanel.css";
 import { useActiveYouTubeTab } from "./useActiveYouTubeTab";
 import { useExtensionSettings } from "./useExtensionSettings";
@@ -21,7 +27,7 @@ import { useSessionQueue } from "./useSessionQueue";
 import { useTabZoom } from "./useTabZoom";
 
 function isExpandableJob(job: QueueJob): boolean {
-  return (job.stage === "ready" && Boolean(job.result)) || job.stage === "failed";
+  return isReadyJob(job) || job.stage === "failed";
 }
 
 export function SidePanelApp() {
@@ -30,18 +36,23 @@ export function SidePanelApp() {
   const settings = useExtensionSettings();
   const { queue, deleteJob, clearAll } = useSessionQueue();
   const [expandedJobIds, setExpandedJobIds] = useState<string[]>([]);
+  const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
   const cardElementsRef = useRef<Map<string, HTMLDivElement>>(new Map());
   const triggerElementsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   const pendingScrollAnchorRef = useRef<{
     jobId: string;
     previousTop: number;
   } | null>(null);
   const pendingFocusTriggerJobIdRef = useRef<string | null>(null);
-  const pendingFocusAfterDeleteRef = useRef<{
+  const pendingPostDeleteRef = useRef<{
     deletedJobId: string;
-    fallbackJobIds: string[];
+    autoExpandCandidates: string[];
+    fallbackFocusJobIds: string[] | null;
   } | null>(null);
+  const pendingAutoExpandScrollIdRef = useRef<string | null>(null);
 
   const registerCardRef = useCallback(
     (jobId: string, el: HTMLDivElement | null) => {
@@ -65,18 +76,6 @@ export function SidePanelApp() {
     [],
   );
 
-  // Prune stale or non-expandable IDs when queue changes.
-  useEffect(() => {
-    setExpandedJobIds((prev) => {
-      if (prev.length === 0) return prev;
-      const validIds = new Set(
-        queue.jobs.filter(isExpandableJob).map((job) => job.jobId),
-      );
-      const next = prev.filter((id) => validIds.has(id));
-      return next.length === prev.length ? prev : next;
-    });
-  }, [queue.jobs]);
-
   // Multi-open -> single-open live switch: keep only the most recently expanded card.
   useEffect(() => {
     if (!settings.allowMultiExpand) {
@@ -86,8 +85,16 @@ export function SidePanelApp() {
     }
   }, [settings.allowMultiExpand]);
 
+  const handleClearAll = useCallback(() => {
+    pendingPostDeleteRef.current = null;
+    pendingAutoExpandScrollIdRef.current = null;
+    clearAll();
+  }, [clearAll]);
+
   const handleToggleExpand = useCallback(
     (jobId: string) => {
+      pendingPostDeleteRef.current = null;
+      pendingAutoExpandScrollIdRef.current = null;
       setExpandedJobIds((prev) => {
         if (prev.includes(jobId)) {
           pendingFocusTriggerJobIdRef.current = jobId;
@@ -112,41 +119,85 @@ export function SidePanelApp() {
   );
 
   const handleCollapse = useCallback((jobId: string) => {
+    pendingPostDeleteRef.current = null;
+    pendingAutoExpandScrollIdRef.current = null;
     pendingFocusTriggerJobIdRef.current = jobId;
     setExpandedJobIds((prev) => prev.filter((id) => id !== jobId));
   }, []);
 
   const handleDeleteJob = useCallback(
     (jobId: string) => {
+      const wasExpanded = expandedJobIds.includes(jobId);
+      const autoExpandCandidates = wasExpanded
+        ? getAutoExpandCandidates(queue.jobs, jobId)
+        : [];
+
       const cardEl = cardElementsRef.current.get(jobId);
       const activeEl =
         typeof document !== "undefined" ? document.activeElement : null;
+      let fallbackFocusJobIds: string[] | null = null;
       if (cardEl && activeEl && cardEl.contains(activeEl)) {
-        const ordered = [...queue.jobs].sort(
-          (a, b) => a.enqueuedAt - b.enqueuedAt,
-        );
+        const ordered = sortQueueJobs(queue.jobs);
         const idx = ordered.findIndex((job) => job.jobId === jobId);
-        const fallbackJobIds: string[] = [];
+        fallbackFocusJobIds = [];
         if (idx >= 0) {
           if (idx + 1 < ordered.length) {
-            fallbackJobIds.push(ordered[idx + 1]!.jobId);
+            fallbackFocusJobIds.push(ordered[idx + 1]!.jobId);
           }
           if (idx - 1 >= 0) {
-            fallbackJobIds.push(ordered[idx - 1]!.jobId);
+            fallbackFocusJobIds.push(ordered[idx - 1]!.jobId);
           }
         }
-        pendingFocusAfterDeleteRef.current = {
+      }
+
+      if (autoExpandCandidates.length > 0 || fallbackFocusJobIds !== null) {
+        pendingPostDeleteRef.current = {
           deletedJobId: jobId,
-          fallbackJobIds,
+          autoExpandCandidates,
+          fallbackFocusJobIds,
         };
       }
       deleteJob(jobId);
     },
-    [deleteJob, queue.jobs],
+    [deleteJob, expandedJobIds, queue.jobs],
   );
 
-  // Scroll-jump compensation in single-open mode & focus restoration on collapse.
+  // Scroll-jump compensation, post-delete auto-expand scroll/focus, and collapse focus restoration.
   useLayoutEffect(() => {
+    const autoExpandTargetId = pendingAutoExpandScrollIdRef.current;
+    if (autoExpandTargetId) {
+      pendingAutoExpandScrollIdRef.current = null;
+      if (expandedJobIds.includes(autoExpandTargetId)) {
+        const cardEl = cardElementsRef.current.get(autoExpandTargetId);
+        if (
+          cardEl &&
+          typeof cardEl.getBoundingClientRect === "function" &&
+          typeof window !== "undefined" &&
+          typeof window.scrollBy === "function"
+        ) {
+          const stickyHeight =
+            stickyHeaderRef.current &&
+            typeof stickyHeaderRef.current.getBoundingClientRect === "function"
+              ? stickyHeaderRef.current.getBoundingClientRect().height
+              : 0;
+          const delta =
+            cardEl.getBoundingClientRect().top - (stickyHeight + 10);
+          if (delta !== 0) {
+            const prefersReducedMotion =
+              typeof window.matchMedia === "function" &&
+              window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            window.scrollBy({
+              top: delta,
+              behavior: prefersReducedMotion ? "auto" : "smooth",
+            });
+          }
+        }
+        triggerElementsRef.current
+          .get(autoExpandTargetId)
+          ?.focus({ preventScroll: true });
+      }
+    }
+
     const anchor = pendingScrollAnchorRef.current;
     if (anchor) {
       pendingScrollAnchorRef.current = null;
@@ -172,38 +223,69 @@ export function SidePanelApp() {
     }
   }, [expandedJobIds]);
 
-  // Restore focus to next/previous card or header area when a focused card is deleted.
+  // Pre-paint queue reconciliation: prune stale IDs, auto-expand next ready card, or restore fallback focus.
   useLayoutEffect(() => {
-    const pending = pendingFocusAfterDeleteRef.current;
-    if (!pending) return;
-    const stillPresent = queue.jobs.some(
-      (job) => job.jobId === pending.deletedJobId,
-    );
-    if (stillPresent) return;
+    const pruneExpandedIds = () => {
+      setExpandedJobIds((prev) => {
+        if (prev.length === 0) return prev;
+        const validIds = new Set(
+          queue.jobs.filter(isExpandableJob).map((job) => job.jobId),
+        );
+        const next = prev.filter((id) => validIds.has(id));
+        return next.length === prev.length ? prev : next;
+      });
+    };
 
-    pendingFocusAfterDeleteRef.current = null;
-    for (const candidateId of pending.fallbackJobIds) {
-      const trigger = triggerElementsRef.current.get(candidateId);
-      if (trigger) {
-        trigger.focus();
-        return;
+    const pending = pendingPostDeleteRef.current;
+    const stillPresent = pending
+      ? queue.jobs.some((job) => job.jobId === pending.deletedJobId)
+      : false;
+
+    if (pending && !stillPresent) {
+      pendingPostDeleteRef.current = null;
+      const currentSettings = settingsRef.current;
+      if (
+        !currentSettings.allowMultiExpand &&
+        currentSettings.autoExpandNextOnDelete
+      ) {
+        const jobsById = new Map(queue.jobs.map((job) => [job.jobId, job]));
+        const targetId = pending.autoExpandCandidates.find((candidateId) => {
+          const job = jobsById.get(candidateId);
+          return Boolean(job && isReadyJob(job));
+        });
+        if (targetId) {
+          pendingAutoExpandScrollIdRef.current = targetId;
+          setExpandedJobIds([targetId]);
+          return;
+        }
       }
-      const cardBtn = cardElementsRef.current
-        .get(candidateId)
-        ?.querySelector("button");
-      if (cardBtn instanceof HTMLElement) {
-        cardBtn.focus();
-        return;
+
+      pruneExpandedIds();
+      if (pending.fallbackFocusJobIds !== null) {
+        for (const candidateId of pending.fallbackFocusJobIds) {
+          const trigger = triggerElementsRef.current.get(candidateId);
+          if (trigger) {
+            trigger.focus();
+            return;
+          }
+          const cardBtn = cardElementsRef.current
+            .get(candidateId)
+            ?.querySelector("button");
+          if (cardBtn instanceof HTMLElement) {
+            cardBtn.focus();
+            return;
+          }
+        }
+        settingsButtonRef.current?.focus();
       }
+      return;
     }
-    settingsButtonRef.current?.focus();
+
+    pruneExpandedIds();
   }, [queue.jobs]);
 
   const pendingJobs = useMemo(
-    () =>
-      queue.jobs
-        .filter((job) => isPendingStage(job.stage))
-        .sort((a, b) => a.enqueuedAt - b.enqueuedAt),
+    () => sortQueueJobs(queue.jobs.filter((job) => isPendingStage(job.stage))),
     [queue.jobs],
   );
 
@@ -291,6 +373,7 @@ export function SidePanelApp() {
       }}
     >
       <div
+        ref={stickyHeaderRef}
         style={{
           position: "sticky",
           top: 0,
@@ -336,7 +419,7 @@ export function SidePanelApp() {
               className="ytai-btn"
               data-testid="clear-queue-button"
               disabled={queue.jobs.length === 0}
-              onClick={clearAll}
+              onClick={handleClearAll}
               style={{
                 background: "#282A2E",
                 color: "#E3E3E3",

@@ -82,6 +82,7 @@ export interface ExtensionSettings {
   useBuiltInAI: boolean;
   maxSavedSummaries: number;
   allowMultiExpand: boolean;
+  autoExpandNextOnDelete: boolean;
 }
 
 export type ExtensionMessage =

@@ -5,6 +5,7 @@ import {
   MIN_SAVED_SUMMARIES_LIMIT,
   clampMaxSavedSummaries,
   getSettings,
+  normalizeSettings,
   saveSettings,
 } from "../storage";
 
@@ -41,6 +42,7 @@ describe("storage settings (chrome.storage.sync)", () => {
       useBuiltInAI: false,
       maxSavedSummaries: 100,
       allowMultiExpand: false,
+      autoExpandNextOnDelete: true,
     });
     expect(MIN_SAVED_SUMMARIES_LIMIT).toBe(1);
     expect(MAX_SAVED_SUMMARIES_LIMIT).toBe(500);
@@ -63,6 +65,7 @@ describe("storage settings (chrome.storage.sync)", () => {
       useBuiltInAI: false,
       maxSavedSummaries: 100,
       allowMultiExpand: false,
+      autoExpandNextOnDelete: true,
     });
   });
 
@@ -74,6 +77,7 @@ describe("storage settings (chrome.storage.sync)", () => {
       useBuiltInAI: true,
       maxSavedSummaries: 500,
       allowMultiExpand: false,
+      autoExpandNextOnDelete: true,
     });
 
     installSyncStorageMock({
@@ -83,6 +87,7 @@ describe("storage settings (chrome.storage.sync)", () => {
       useBuiltInAI: false,
       maxSavedSummaries: 1,
       allowMultiExpand: false,
+      autoExpandNextOnDelete: true,
     });
   });
 
@@ -94,11 +99,13 @@ describe("storage settings (chrome.storage.sync)", () => {
       useBuiltInAI: true,
       maxSavedSummaries: 26,
       allowMultiExpand: false,
+      autoExpandNextOnDelete: true,
     });
     expect(store.ytAiExtensionSettings).toEqual({
       useBuiltInAI: true,
       maxSavedSummaries: 26,
       allowMultiExpand: false,
+      autoExpandNextOnDelete: true,
     });
 
     const clampedLow = await saveSettings({ maxSavedSummaries: 0 });
@@ -106,6 +113,7 @@ describe("storage settings (chrome.storage.sync)", () => {
       useBuiltInAI: true,
       maxSavedSummaries: 1,
       allowMultiExpand: false,
+      autoExpandNextOnDelete: true,
     });
 
     const clampedHigh = await saveSettings({ maxSavedSummaries: 1200 });
@@ -113,6 +121,7 @@ describe("storage settings (chrome.storage.sync)", () => {
       useBuiltInAI: true,
       maxSavedSummaries: 500,
       allowMultiExpand: false,
+      autoExpandNextOnDelete: true,
     });
   });
 
@@ -124,16 +133,19 @@ describe("storage settings (chrome.storage.sync)", () => {
       useBuiltInAI: false,
       maxSavedSummaries: 100,
       allowMultiExpand: true,
+      autoExpandNextOnDelete: true,
     });
     expect(store.ytAiExtensionSettings).toEqual({
       useBuiltInAI: false,
       maxSavedSummaries: 100,
       allowMultiExpand: true,
+      autoExpandNextOnDelete: true,
     });
     expect(await getSettings()).toEqual({
       useBuiltInAI: false,
       maxSavedSummaries: 100,
       allowMultiExpand: true,
+      autoExpandNextOnDelete: true,
     });
 
     // Preserves current allowMultiExpand when omitted in partial saveSettings()
@@ -148,6 +160,74 @@ describe("storage settings (chrome.storage.sync)", () => {
       useBuiltInAI: false,
       maxSavedSummaries: 100,
       allowMultiExpand: false,
+      autoExpandNextOnDelete: true,
+    });
+  });
+
+  it("normalizes missing or invalid fields against fallback in normalizeSettings()", () => {
+    expect(normalizeSettings(null)).toEqual(DEFAULT_SETTINGS);
+    expect(normalizeSettings("bad-value")).toEqual(DEFAULT_SETTINGS);
+
+    const customFallback = {
+      useBuiltInAI: true,
+      maxSavedSummaries: 42,
+      allowMultiExpand: true,
+      autoExpandNextOnDelete: false,
+    };
+
+    expect(normalizeSettings(undefined, customFallback)).toEqual(customFallback);
+    expect(
+      normalizeSettings(
+        {
+          useBuiltInAI: "not-bool",
+          maxSavedSummaries: Number.NaN,
+          allowMultiExpand: 1,
+          autoExpandNextOnDelete: "no",
+        },
+        customFallback,
+      ),
+    ).toEqual(customFallback);
+
+    expect(
+      normalizeSettings({ maxSavedSummaries: 75.4 }, customFallback),
+    ).toEqual({
+      ...customFallback,
+      maxSavedSummaries: 75,
+    });
+  });
+
+  it("defaults autoExpandNextOnDelete to true on legacy v1.2.0 records and round-trips false", async () => {
+    // Legacy v1.2.0 record without autoExpandNextOnDelete
+    installSyncStorageMock({
+      ytAiExtensionSettings: {
+        useBuiltInAI: true,
+        maxSavedSummaries: 50,
+        allowMultiExpand: false,
+      },
+    });
+    expect(await getSettings()).toEqual({
+      useBuiltInAI: true,
+      maxSavedSummaries: 50,
+      allowMultiExpand: false,
+      autoExpandNextOnDelete: true,
+    });
+
+    // Save autoExpandNextOnDelete: false without altering other fields
+    const savedFalse = await saveSettings({ autoExpandNextOnDelete: false });
+    expect(savedFalse).toEqual({
+      useBuiltInAI: true,
+      maxSavedSummaries: 50,
+      allowMultiExpand: false,
+      autoExpandNextOnDelete: false,
+    });
+
+    // Subsequent partial save omitting autoExpandNextOnDelete preserves false
+    const preserved = await saveSettings({ allowMultiExpand: true });
+    expect(preserved).toEqual({
+      useBuiltInAI: true,
+      maxSavedSummaries: 50,
+      allowMultiExpand: true,
+      autoExpandNextOnDelete: false,
     });
   });
 });

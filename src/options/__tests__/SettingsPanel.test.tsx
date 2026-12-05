@@ -337,4 +337,86 @@ describe("built-in AI setup guidance", () => {
     expect(checkbox).not.toBeNull();
     expect(checkbox?.checked).toBe(true);
   });
+
+  it("renders autoExpandNextOnDelete checked by default, persists toggles, and shows paused state when allowMultiExpand is enabled", async () => {
+    const syncStore: Record<string, unknown> = {};
+    const setMock = mock(async (items: Record<string, unknown>) => {
+      Object.assign(syncStore, items);
+    });
+    Object.defineProperty(globalThis, "chrome", {
+      configurable: true,
+      value: {
+        storage: {
+          sync: {
+            get: mock(async (key: string) => ({ [key]: syncStore[key] })),
+            set: setMock,
+          },
+        },
+      },
+    });
+
+    const text = await renderSettings("available");
+    expect(text).toContain("Auto-expand next summary after removing");
+    expect(text).toContain(
+      "Automatically open the next ready summary after removing an expanded card. Skipped when 'Allow expanding multiple summaries at once' is enabled.",
+    );
+
+    const autoExpandCard = container?.querySelector(
+      '[data-testid="auto-expand-next-card"]',
+    ) as HTMLElement | null;
+    const autoExpandCheckbox = container?.querySelector(
+      '[data-testid="auto-expand-next-checkbox"]',
+    ) as HTMLInputElement | null;
+    const multiExpandCheckbox = container?.querySelector(
+      '[data-testid="allow-multi-expand-checkbox"]',
+    ) as HTMLInputElement | null;
+
+    expect(autoExpandCard).not.toBeNull();
+    expect(autoExpandCheckbox).not.toBeNull();
+    expect(autoExpandCheckbox?.checked).toBe(true);
+    expect(autoExpandCheckbox?.disabled).toBe(false);
+    expect(autoExpandCheckbox?.getAttribute("aria-describedby")).toBeNull();
+    expect(
+      container?.querySelector('[data-testid="auto-expand-next-paused-note"]'),
+    ).toBeNull();
+
+    // Enable allowMultiExpand -> paused note renders, card dims, checkbox remains interactive and preserves checked=true
+    await act(async () => {
+      multiExpandCheckbox?.click();
+    });
+    const pausedNote = container?.querySelector(
+      '[data-testid="auto-expand-next-paused-note"]',
+    ) as HTMLElement | null;
+    expect(pausedNote).not.toBeNull();
+    expect(pausedNote?.textContent).toBe(
+      "Paused while multiple expanded summaries are enabled",
+    );
+    expect(autoExpandCheckbox?.getAttribute("aria-describedby")).toBe(
+      "auto-expand-next-paused-note",
+    );
+    expect(autoExpandCheckbox?.disabled).toBe(false);
+    expect(autoExpandCheckbox?.checked).toBe(true);
+    expect(autoExpandCard?.style.opacity).toBe("0.72");
+
+    // Toggle autoExpandNextOnDelete off while paused -> persists false
+    await act(async () => {
+      autoExpandCheckbox?.click();
+    });
+    expect(autoExpandCheckbox?.checked).toBe(false);
+    expect(
+      (syncStore[SETTINGS_STORAGE_KEY] as { autoExpandNextOnDelete: boolean })
+        .autoExpandNextOnDelete,
+    ).toBe(false);
+    expect(container?.textContent).toContain("Saved");
+
+    // Disable allowMultiExpand -> paused note disappears, stored false value is preserved
+    await act(async () => {
+      multiExpandCheckbox?.click();
+    });
+    expect(
+      container?.querySelector('[data-testid="auto-expand-next-paused-note"]'),
+    ).toBeNull();
+    expect(autoExpandCheckbox?.getAttribute("aria-describedby")).toBeNull();
+    expect(autoExpandCheckbox?.checked).toBe(false);
+  });
 });

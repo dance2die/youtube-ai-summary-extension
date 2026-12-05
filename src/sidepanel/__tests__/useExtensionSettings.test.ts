@@ -126,6 +126,7 @@ describe("useExtensionSettings", () => {
       useBuiltInAI: true,
       maxSavedSummaries: 42,
       allowMultiExpand: false,
+      autoExpandNextOnDelete: true,
     });
     expect(addListener).toHaveBeenCalledTimes(1);
 
@@ -137,7 +138,7 @@ describe("useExtensionSettings", () => {
     });
     expect(hook.current.allowMultiExpand).toBe(false);
 
-    // Emit settings change toggling allowMultiExpand: true
+    // Emit settings change toggling allowMultiExpand: true and autoExpandNextOnDelete: false
     await act(async () => {
       for (const listener of listeners) {
         listener({
@@ -146,6 +147,7 @@ describe("useExtensionSettings", () => {
               useBuiltInAI: true,
               maxSavedSummaries: 999,
               allowMultiExpand: true,
+              autoExpandNextOnDelete: false,
             },
           },
         });
@@ -155,6 +157,7 @@ describe("useExtensionSettings", () => {
       useBuiltInAI: true,
       maxSavedSummaries: 500,
       allowMultiExpand: true,
+      autoExpandNextOnDelete: false,
     });
 
     // Emit malformed/cleared value — normalizes to defaults

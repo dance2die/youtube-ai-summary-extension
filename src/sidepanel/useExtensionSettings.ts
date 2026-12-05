@@ -2,28 +2,10 @@ import { useEffect, useState } from "react";
 import {
   DEFAULT_SETTINGS,
   SETTINGS_STORAGE_KEY,
-  clampMaxSavedSummaries,
   getSettings,
+  normalizeSettings,
 } from "../shared/storage";
 import type { ExtensionSettings } from "../shared/types";
-
-function normalizeSettings(raw: unknown): ExtensionSettings {
-  if (!raw || typeof raw !== "object") {
-    return { ...DEFAULT_SETTINGS };
-  }
-  const saved = raw as Partial<ExtensionSettings>;
-  return {
-    useBuiltInAI:
-      typeof saved.useBuiltInAI === "boolean"
-        ? saved.useBuiltInAI
-        : DEFAULT_SETTINGS.useBuiltInAI,
-    maxSavedSummaries: clampMaxSavedSummaries(saved.maxSavedSummaries),
-    allowMultiExpand:
-      typeof saved.allowMultiExpand === "boolean"
-        ? saved.allowMultiExpand
-        : DEFAULT_SETTINGS.allowMultiExpand,
-  };
-}
 
 export function useExtensionSettings(): ExtensionSettings {
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);

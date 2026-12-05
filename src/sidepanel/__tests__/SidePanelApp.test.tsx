@@ -587,7 +587,7 @@ describe("SidePanelApp", () => {
     expect(openOptionsPageCalls).toBe(1);
   });
 
-  it("expands ready cards inline in single-open mode by default, renders expanded layout with top collapse bar and 2-column footer, and removes legacy DetailView controls", async () => {
+  it("expands ready cards inline in single-open mode by default, renders expanded layout with top collapse bar and 3-column footer, and removes legacy DetailView controls", async () => {
     const v1 = makeVideo("abc123", "Deep Dive Into Local AI");
     const v2 = makeVideo("def456", "Second Summary Video");
     const job1 = makeJob({
@@ -682,19 +682,25 @@ describe("SidePanelApp", () => {
     expect(timeline?.querySelectorAll("a").length).toBe(0);
     expect(timeline?.querySelectorAll("button").length).toBe(0);
 
-    // 2-column bottom footer: [⌃ Collapse] | [trash SVG Remove]
+    // 3-column bottom footer: [⌃ Collapse] | [Queue] | [trash SVG icon-only]
     const footer = card1?.querySelector("[data-testid='expanded-footer']") as HTMLElement | null;
     expect(footer).not.toBeNull();
     expect(footer?.style.display).toBe("grid");
-    expect(footer?.style.gridTemplateColumns).toBe("1fr 1fr");
+    expect(footer?.style.gridTemplateColumns).toBe("1fr 1fr auto");
     const footerCollapse = footer?.querySelector(
       "[data-testid='footer-collapse-job-ready-1']",
+    ) as HTMLButtonElement | null;
+    const footerQueue = footer?.querySelector(
+      "[data-testid='footer-add-to-youtube-queue-button']",
     ) as HTMLButtonElement | null;
     const footerRemove = footer?.querySelector(
       "[data-testid='delete-job-ready-1']",
     ) as HTMLButtonElement | null;
     expect(footerCollapse?.textContent).toContain("Collapse");
-    expect(footerRemove?.textContent).toContain("Remove");
+    expect(footerQueue?.textContent).toBe("Queue");
+    expect(footerRemove?.textContent?.trim()).toBe("");
+    expect(footerRemove?.getAttribute("aria-label")).toBe("Remove Deep Dive Into Local AI");
+    expect(footerRemove?.getAttribute("title")).toBe("Remove");
     expect(footerRemove?.querySelector("svg")).not.toBeNull();
 
     // Expanding card 2 in single-open mode collapses card 1
@@ -1756,5 +1762,416 @@ describe("SidePanelApp", () => {
       panel?.dispatchEvent(event);
     });
     expect(panel?.querySelector("[data-testid='expanded-footer']")).toBeNull();
+  });
+
+  it("auto-expands the next ready card on delete in single-expand mode, scrolls below sticky header, and focuses trigger with preventScroll", async () => {
+    const v1 = makeVideo("ae1", "Card A");
+    const v2 = makeVideo("ae2", "Card B");
+    const v3 = makeVideo("ae3", "Card C");
+    const job1 = makeJob({ jobId: "j1", video: v1, stage: "ready", enqueuedAt: 1000, result: makeResult(v1) });
+    const job2 = makeJob({ jobId: "j2", video: v2, stage: "ready", enqueuedAt: 2000, result: makeResult(v2) });
+    const job3 = makeJob({ jobId: "j3", video: v3, stage: "ready", enqueuedAt: 3000, result: makeResult(v3) });
+
+    const originalScrollBy = window.scrollBy;
+    const originalMatchMedia = window.matchMedia;
+    const scrollByMock = mock(() => {});
+    window.scrollBy = scrollByMock as unknown as typeof window.scrollBy;
+    window.matchMedia = mock(() => ({ matches: false }) as MediaQueryList);
+
+    try {
+      const { emitQueueChange } = await renderSidePanel({
+        activeJobId: null,
+        jobs: [job1, job2, job3],
+      });
+
+      // Expand Card A
+      await act(async () => {
+        getCardTrigger("j1")?.click();
+      });
+      expect(getCardTrigger("j1")?.getAttribute("aria-expanded")).toBe("true");
+
+      // Mock sticky header height = 56 and Card B top = 216 => delta = 216 - (56 + 10) = 150
+      const stickyWrapper = container?.querySelector("header")?.parentElement;
+      if (stickyWrapper) {
+        stickyWrapper.getBoundingClientRect = () =>
+          ({ top: 0, height: 56, bottom: 56, left: 0, right: 320, width: 320, x: 0, y: 0, toJSON() {} }) as DOMRect;
+      }
+      const cardB = container?.querySelector("[data-testid='job-item-j2']") as HTMLElement | null;
+      if (cardB) {
+        cardB.getBoundingClientRect = () =>
+          ({ top: 216, height: 100, bottom: 316, left: 0, right: 320, width: 320, x: 0, y: 216, toJSON() {} }) as DOMRect;
+      }
+
+      const focusCalls: Array<{ el: HTMLElement; options?: FocusOptions }> = [];
+      const origProtoFocus = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function (
+        this: HTMLElement,
+        options?: FocusOptions,
+      ) {
+        focusCalls.push({ el: this, options });
+        return origProtoFocus.call(this, options);
+      };
+
+      try {
+        // Delete expanded Card A
+        await act(async () => {
+          (container?.querySelector("[data-testid='delete-job-j1']") as HTMLButtonElement | null)?.click();
+        });
+        await act(async () => {
+          emitQueueChange({ activeJobId: null, jobs: [job2, job3] });
+        });
+
+        const expandedTriggerB = getCardTrigger("j2");
+        expect(expandedTriggerB?.getAttribute("aria-expanded")).toBe("true");
+        expect(getCardTrigger("j3")?.getAttribute("aria-expanded")).toBe("false");
+        expect(scrollByMock).toHaveBeenCalledWith({ top: 150, behavior: "smooth" });
+        expect(
+          focusCalls.some(
+            (call) =>
+              call.el === expandedTriggerB &&
+              call.options?.preventScroll === true,
+          ),
+        ).toBe(true);
+        expect(document.activeElement).toBe(expandedTriggerB);
+      } finally {
+        HTMLElement.prototype.focus = origProtoFocus;
+      }
+    } finally {
+      window.scrollBy = originalScrollBy;
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it("falls back to nearest ready card above when deleting the bottom-most expanded card, skipping pending and failed cards", async () => {
+    const vA = makeVideo("buA", "Card A");
+    const vB = makeVideo("buB", "Card B");
+    const vP = makeVideo("buP", "Pending P");
+    const vF = makeVideo("buF", "Failed F");
+    const vC = makeVideo("buC", "Card C");
+    const jobA = makeJob({ jobId: "jA", video: vA, stage: "ready", enqueuedAt: 1000, result: makeResult(vA) });
+    const jobB = makeJob({ jobId: "jB", video: vB, stage: "ready", enqueuedAt: 2000, result: makeResult(vB) });
+    const jobP = makeJob({ jobId: "jP", video: vP, stage: "analyzing", enqueuedAt: 3000 });
+    const jobF = makeJob({ jobId: "jF", video: vF, stage: "failed", enqueuedAt: 4000, error: "Boom" });
+    const jobC = makeJob({ jobId: "jC", video: vC, stage: "ready", enqueuedAt: 5000, result: makeResult(vC) });
+
+    const { emitQueueChange } = await renderSidePanel({
+      activeJobId: "jP",
+      jobs: [jobA, jobB, jobP, jobF, jobC],
+    });
+
+    // Expand bottom-most ready card C and delete it
+    await act(async () => {
+      getCardTrigger("jC")?.click();
+    });
+    await act(async () => {
+      (container?.querySelector("[data-testid='delete-job-jC']") as HTMLButtonElement | null)?.click();
+    });
+    await act(async () => {
+      emitQueueChange({ activeJobId: "jP", jobs: [jobA, jobB, jobP, jobF] });
+    });
+
+    // Skips failed F and pending P, expands nearest ready above (B)
+    expect(getCardTrigger("jB")?.getAttribute("aria-expanded")).toBe("true");
+    expect(getCardTrigger("jA")?.getAttribute("aria-expanded")).toBe("false");
+    expect(getCardTrigger("jF")?.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("auto-expands next ready card when deleting an expanded failed card, and skips failed cards as auto-expand targets", async () => {
+    const vA = makeVideo("sfA", "Card A");
+    const vF = makeVideo("sfF", "Failed F");
+    const vB = makeVideo("sfB", "Card B");
+    const jobA = makeJob({ jobId: "jA", video: vA, stage: "ready", enqueuedAt: 1000, result: makeResult(vA) });
+    const jobF = makeJob({ jobId: "jF", video: vF, stage: "failed", enqueuedAt: 2000, error: "Err" });
+    const jobB = makeJob({ jobId: "jB", video: vB, stage: "ready", enqueuedAt: 3000, result: makeResult(vB) });
+
+    const { emitQueueChange } = await renderSidePanel({
+      activeJobId: null,
+      jobs: [jobA, jobF, jobB],
+    });
+
+    // Case 1: Delete expanded A -> skips F, expands B
+    await act(async () => {
+      getCardTrigger("jA")?.click();
+    });
+    await act(async () => {
+      (container?.querySelector("[data-testid='delete-job-jA']") as HTMLButtonElement | null)?.click();
+    });
+    await act(async () => {
+      emitQueueChange({ activeJobId: null, jobs: [jobF, jobB] });
+    });
+    expect(getCardTrigger("jF")?.getAttribute("aria-expanded")).toBe("false");
+    expect(getCardTrigger("jB")?.getAttribute("aria-expanded")).toBe("true");
+
+    // Case 2: Expand failed F and delete F -> auto-expands B
+    await act(async () => {
+      getCardTrigger("jF")?.click();
+    });
+    expect(getCardTrigger("jF")?.getAttribute("aria-expanded")).toBe("true");
+    expect(getCardTrigger("jB")?.getAttribute("aria-expanded")).toBe("false");
+
+    await act(async () => {
+      (container?.querySelector("[data-testid='delete-job-jF']") as HTMLButtonElement | null)?.click();
+    });
+    await act(async () => {
+      emitQueueChange({ activeJobId: null, jobs: [jobB] });
+    });
+    expect(getCardTrigger("jB")?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("does not auto-expand on collapsed delete, preserves expanded cards, and only restores focus when focus was inside deleted card", async () => {
+    const vA = makeVideo("cdA", "Card A");
+    const vB = makeVideo("cdB", "Card B");
+    const vC = makeVideo("cdC", "Card C");
+    const jobA = makeJob({ jobId: "jA", video: vA, stage: "ready", enqueuedAt: 1000, result: makeResult(vA) });
+    const jobB = makeJob({ jobId: "jB", video: vB, stage: "ready", enqueuedAt: 2000, result: makeResult(vB) });
+    const jobC = makeJob({ jobId: "jC", video: vC, stage: "ready", enqueuedAt: 3000, result: makeResult(vC) });
+
+    const { emitQueueChange } = await renderSidePanel({
+      activeJobId: null,
+      jobs: [jobA, jobB, jobC],
+    });
+
+    // Expand A; keep B and C collapsed
+    await act(async () => {
+      getCardTrigger("jA")?.click();
+    });
+
+    // Focus outside B (on A's trigger), then click delete on collapsed B
+    getCardTrigger("jA")?.focus();
+    await act(async () => {
+      (container?.querySelector("[data-testid='delete-job-jB']") as HTMLButtonElement | null)?.click();
+    });
+    await act(async () => {
+      emitQueueChange({ activeJobId: null, jobs: [jobA, jobC] });
+    });
+
+    // A remains expanded, C stays collapsed, focus stays on A's trigger (not stolen to Settings)
+    expect(getCardTrigger("jA")?.getAttribute("aria-expanded")).toBe("true");
+    expect(getCardTrigger("jC")?.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(getCardTrigger("jA"));
+
+    // Focus inside collapsed C and delete C -> focus restores to adjacent A's trigger
+    const deleteC = container?.querySelector("[data-testid='delete-job-jC']") as HTMLButtonElement | null;
+    deleteC?.focus();
+    await act(async () => {
+      deleteC?.click();
+    });
+    await act(async () => {
+      emitQueueChange({ activeJobId: null, jobs: [jobA] });
+    });
+    expect(getCardTrigger("jA")?.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(getCardTrigger("jA"));
+  });
+
+  it("does not auto-expand when allowMultiExpand is true or autoExpandNextOnDelete is false", async () => {
+    const vA = makeVideo("disA", "Card A");
+    const vB = makeVideo("disB", "Card B");
+    const vC = makeVideo("disC", "Card C");
+    const jobA = makeJob({ jobId: "jA", video: vA, stage: "ready", enqueuedAt: 1000, result: makeResult(vA) });
+    const jobB = makeJob({ jobId: "jB", video: vB, stage: "ready", enqueuedAt: 2000, result: makeResult(vB) });
+    const jobC = makeJob({ jobId: "jC", video: vC, stage: "ready", enqueuedAt: 3000, result: makeResult(vC) });
+
+    const { emitQueueChange, emitSettingsChange } = await renderSidePanel(
+      { activeJobId: null, jobs: [jobA, jobB, jobC] },
+      undefined,
+      { initialSettings: { allowMultiExpand: true, autoExpandNextOnDelete: true } },
+    );
+
+    // Expand A and B in multi-expand mode, delete A -> B stays expanded, C stays collapsed
+    await act(async () => {
+      getCardTrigger("jA")?.click();
+    });
+    await act(async () => {
+      getCardTrigger("jB")?.click();
+    });
+    await act(async () => {
+      (container?.querySelector("[data-testid='delete-job-jA']") as HTMLButtonElement | null)?.click();
+    });
+    await act(async () => {
+      emitQueueChange({ activeJobId: null, jobs: [jobB, jobC] });
+    });
+    expect(getCardTrigger("jB")?.getAttribute("aria-expanded")).toBe("true");
+    expect(getCardTrigger("jC")?.getAttribute("aria-expanded")).toBe("false");
+
+    // Switch to single-expand with autoExpandNextOnDelete: false, delete expanded B -> C stays collapsed
+    await act(async () => {
+      emitSettingsChange({ allowMultiExpand: false, autoExpandNextOnDelete: false });
+    });
+    await act(async () => {
+      (container?.querySelector("[data-testid='delete-job-jB']") as HTMLButtonElement | null)?.click();
+    });
+    await act(async () => {
+      emitQueueChange({ activeJobId: null, jobs: [jobC] });
+    });
+    expect(getCardTrigger("jC")?.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("restores fallback focus when deleting the only ready card", async () => {
+    const vA = makeVideo("onlyA", "Only Ready");
+    const jobA = makeJob({ jobId: "jA", video: vA, stage: "ready", enqueuedAt: 1000, result: makeResult(vA) });
+
+    const { emitQueueChange } = await renderSidePanel({
+      activeJobId: null,
+      jobs: [jobA],
+    });
+
+    await act(async () => {
+      getCardTrigger("jA")?.click();
+    });
+    const deleteA = container?.querySelector("[data-testid='delete-job-jA']") as HTMLButtonElement | null;
+    deleteA?.focus();
+    await act(async () => {
+      deleteA?.click();
+    });
+    await act(async () => {
+      emitQueueChange({ activeJobId: null, jobs: [] });
+    });
+
+    expect(container?.querySelector("[data-testid='empty-state']")).not.toBeNull();
+    expect(document.activeElement).toBe(
+      container?.querySelector("[data-testid='open-options-button']") ?? null,
+    );
+  });
+
+  it("cancels pending auto-expand when Clear or manual expand/collapse occurs before DELETE_JOB settles", async () => {
+    const vA = makeVideo("ccA", "Card A");
+    const vB = makeVideo("ccB", "Card B");
+    const vC = makeVideo("ccC", "Card C");
+    const jobA = makeJob({ jobId: "jA", video: vA, stage: "ready", enqueuedAt: 1000, result: makeResult(vA) });
+    const jobB = makeJob({ jobId: "jB", video: vB, stage: "ready", enqueuedAt: 2000, result: makeResult(vB) });
+    const jobC = makeJob({ jobId: "jC", video: vC, stage: "ready", enqueuedAt: 3000, result: makeResult(vC) });
+
+    const { emitQueueChange } = await renderSidePanel({
+      activeJobId: null,
+      jobs: [jobA, jobB, jobC],
+    });
+
+    // Case 1: Delete expanded A, then manually expand C before A leaves queue -> C stays expanded (B does NOT auto-expand)
+    await act(async () => {
+      getCardTrigger("jA")?.click();
+    });
+    await act(async () => {
+      (container?.querySelector("[data-testid='delete-job-jA']") as HTMLButtonElement | null)?.click();
+    });
+    await act(async () => {
+      getCardTrigger("jC")?.click();
+    });
+    await act(async () => {
+      emitQueueChange({ activeJobId: null, jobs: [jobB, jobC] });
+    });
+    expect(getCardTrigger("jB")?.getAttribute("aria-expanded")).toBe("false");
+    expect(getCardTrigger("jC")?.getAttribute("aria-expanded")).toBe("true");
+
+    // Case 2: Delete expanded C, then click Clear before C leaves queue -> B does NOT auto-expand
+    await act(async () => {
+      (container?.querySelector("[data-testid='delete-job-jC']") as HTMLButtonElement | null)?.click();
+    });
+    await act(async () => {
+      (container?.querySelector("[data-testid='clear-queue-button']") as HTMLButtonElement | null)?.click();
+    });
+    await act(async () => {
+      emitQueueChange({ activeJobId: null, jobs: [jobB] });
+    });
+    expect(getCardTrigger("jB")?.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("renders 3-button footer in order, syncs Queue with top Add to queue, disables delete while adding, and routes queue errors inline by trigger source", async () => {
+    const v1 = makeVideo("fq1", "Footer Queue Video");
+    const job1 = makeJob({
+      jobId: "j1",
+      video: v1,
+      stage: "ready",
+      enqueuedAt: 1000,
+      result: makeResult(v1),
+    });
+
+    let resolveQueue: ((value: unknown) => void) | undefined;
+    let nextResponse: unknown = { ok: true };
+
+    await renderSidePanel(
+      { activeJobId: null, jobs: [job1] },
+      {
+        activeTabId: 7,
+        urlByTab: { 7: "https://www.youtube.com/watch?v=other" },
+        sendMessage: () =>
+          new Promise((resolve) => {
+            resolveQueue = resolve;
+          }),
+      },
+    );
+
+    await act(async () => {
+      getCardTrigger("j1")?.click();
+    });
+
+    const card = container?.querySelector("[data-testid='job-item-j1']") as HTMLElement | null;
+    const footer = card?.querySelector("[data-testid='expanded-footer']") as HTMLElement | null;
+    expect(footer).not.toBeNull();
+
+    // Order: Collapse, Queue, icon-only delete
+    const footerButtons = Array.from(footer?.querySelectorAll("button") ?? []);
+    expect(footerButtons.map((b) => b.getAttribute("data-testid"))).toEqual([
+      "footer-collapse-job-j1",
+      "footer-add-to-youtube-queue-button",
+      "delete-job-j1",
+    ]);
+
+    const topQueueBtn = card?.querySelector(
+      "[data-testid='add-to-youtube-queue-button']",
+    ) as HTMLButtonElement;
+    const footerQueueBtn = card?.querySelector(
+      "[data-testid='footer-add-to-youtube-queue-button']",
+    ) as HTMLButtonElement;
+    const footerDeleteBtn = footer?.querySelector(
+      "[data-testid='delete-job-j1']",
+    ) as HTMLButtonElement;
+
+    // Click footer Queue -> both buttons enter Adding… and footer delete is disabled
+    await act(async () => {
+      footerQueueBtn.click();
+    });
+    expect(footerQueueBtn.textContent).toBe("Adding…");
+    expect(topQueueBtn.textContent).toBe("Adding…");
+    expect(footerQueueBtn.disabled).toBe(true);
+    expect(topQueueBtn.disabled).toBe(true);
+    expect(footerDeleteBtn.disabled).toBe(true);
+
+    // Resolve success -> both buttons show Added ✓ and delete re-enables
+    await act(async () => {
+      resolveQueue?.(nextResponse);
+    });
+    expect(footerQueueBtn.textContent).toBe("Added ✓");
+    expect(topQueueBtn.textContent).toBe("Added ✓");
+    expect(footerDeleteBtn.disabled).toBe(false);
+
+    // Trigger failure from footer Queue -> single role="alert" directly below expanded-footer
+    nextResponse = { ok: false, error: "Footer queue failed" };
+    await act(async () => {
+      footerQueueBtn.click();
+    });
+    await act(async () => {
+      resolveQueue?.(nextResponse);
+    });
+    const alertsAfterFooterFail = Array.from(
+      card?.querySelectorAll("[role='alert'][data-testid='add-to-queue-error']") ?? [],
+    );
+    expect(alertsAfterFooterFail.length).toBe(1);
+    expect(alertsAfterFooterFail[0]?.textContent).toBe("Footer queue failed");
+    expect(footer?.nextElementSibling).toBe(alertsAfterFooterFail[0]);
+
+    // Trigger failure from top Add to queue -> single role="alert" at top, not below footer
+    nextResponse = { ok: false, error: "Top queue failed" };
+    await act(async () => {
+      topQueueBtn.click();
+    });
+    await act(async () => {
+      resolveQueue?.(nextResponse);
+    });
+    const alertsAfterTopFail = Array.from(
+      card?.querySelectorAll("[role='alert'][data-testid='add-to-queue-error']") ?? [],
+    );
+    expect(alertsAfterTopFail.length).toBe(1);
+    expect(alertsAfterTopFail[0]?.textContent).toBe("Top queue failed");
+    expect(footer?.nextElementSibling).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import type { AddToYouTubeQueueResponse, QueueJob } from "../shared/types";
 import { QueueCard } from "./QueueCard";
+import { sortQueueJobs } from "./queue-primitives";
 
 export {
   getDisplayTitle,
@@ -65,7 +66,7 @@ export function MasterList({
     );
   }
 
-  const orderedJobs = [...jobs].sort((a, b) => a.enqueuedAt - b.enqueuedAt);
+  const orderedJobs = sortQueueJobs(jobs);
 
   return (
     <div
